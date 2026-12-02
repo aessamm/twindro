@@ -37,7 +37,7 @@ Twindro is a free Windows desktop app that shows your Android phone's screen on 
 
 The installer is currently **not code-signed**, so Windows SmartScreen may show a warning. Choose **More info**, then **Run anyway**.
 
-A Microsoft Store listing is coming soon.
+A Microsoft Store version has been submitted and is in certification. Once it is approved, it will be available from the Store without the SmartScreen warning.
 
 ## Build from source
 
@@ -129,7 +129,7 @@ Developer: Ahmed Essam Elhabiby.
 1. نزّل ملف التثبيت `Twindro-Setup-<version>.exe` من صفحة [الإصدارات على GitHub](https://github.com/aessamm/twindro/releases).
 2. شغّل الملف واتبع الخطوات.
 
-ملف التثبيت غير موقّع رقميًا حاليًا، فقد يعرض ويندوز تحذير SmartScreen. اختر «مزيد من المعلومات» ثم «تشغيل على أي حال». ستتوفر نسخة على متجر Microsoft قريبًا.
+ملف التثبيت غير موقّع رقميًا حاليًا، فقد يعرض ويندوز تحذير SmartScreen. اختر «مزيد من المعلومات» ثم «تشغيل على أي حال». أُرسلت نسخة إلى متجر Microsoft وهي قيد المراجعة، وستتوفر منه بدون هذا التحذير بعد الموافقة عليها.
 
 ### إخلاء مسؤولية
 

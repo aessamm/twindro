@@ -82,7 +82,9 @@ Twindro collects no personal data. The only internet connection it makes is the 
 
 ## Code signing policy
 
-The GitHub installer is not code-signed yet. An application for free code signing for open-source projects is in preparation; this section describes how signing will work.
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Status: the application to the SignPath Foundation is pending, so the current GitHub installer is not signed yet. This section describes how signing works once it is approved.
 
 - Releases are built from this repository by the [GitHub Actions workflow](.github/workflows/build.yml) on GitHub-hosted runners. Only Twindro's own files and the installer are signed; bundled third-party files are included unmodified.
 - Committers and reviewers: [Ahmed Essam Elhabiby](https://github.com/aessamm)

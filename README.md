@@ -76,6 +76,19 @@ The LGPL libraries are separate DLL files that you may replace with your own bui
 
 Twindro is an independent project. It is not affiliated with, endorsed by or sponsored by Genymobile or the scrcpy authors. "Android" is a trademark of Google LLC.
 
+## Privacy
+
+Twindro collects no personal data. The only internet connection it makes is the update check against this repository's GitHub releases, which you can turn off. See the [privacy policy](PRIVACY.md).
+
+## Code signing policy
+
+The GitHub installer is not code-signed yet. An application for free code signing for open-source projects is in preparation; this section describes how signing will work.
+
+- Releases are built from this repository by the [GitHub Actions workflow](.github/workflows/build.yml) on GitHub-hosted runners. Only Twindro's own files and the installer are signed; bundled third-party files are included unmodified.
+- Committers and reviewers: [Ahmed Essam Elhabiby](https://github.com/aessamm)
+- Approvers: [Ahmed Essam Elhabiby](https://github.com/aessamm)
+- Privacy policy: [PRIVACY.md](PRIVACY.md)
+
 ## License
 
 Twindro's own code is released under the [MIT License](LICENSE). The bundled third-party components keep their own licences, listed above and in [`src/THIRD-PARTY-NOTICES.txt`](src/THIRD-PARTY-NOTICES.txt).

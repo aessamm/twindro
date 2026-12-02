@@ -10,7 +10,7 @@
   <Identity
     Name="AhmedEssamElhabiby.Twindro"
     Publisher="CN=20678800-E433-4CC1-81DB-F43ABBFFBF66"
-    Version="1.0.0.0"
+    Version="1.0.1.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

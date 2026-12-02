@@ -1,0 +1,118 @@
+name: Build installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # windows-latest = Windows Server 2025 (image ships Inno Setup 6.7.1, .NET 8 SDK, PowerShell 7).
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Read version from csproj
+        id: version
+        shell: pwsh
+        run: |
+          $text = Get-Content -Raw -LiteralPath src\Twindro.csproj
+          if ($text -notmatch '<Version>\s*([^<\s]+)\s*</Version>') { throw 'No <Version> in src\Twindro.csproj' }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
+      - name: Verify tag matches csproj version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          CSPROJ_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ($env:TAG -ne "v$($env:CSPROJ_VERSION)") {
+            throw "Tag '$($env:TAG)' does not match csproj <Version> '$($env:CSPROJ_VERSION)' (expected v$($env:CSPROJ_VERSION))."
+          }
+          Write-Host "Tag $($env:TAG) matches csproj version."
+
+      - name: Ensure Inno Setup 6 (>= 6.3) with Arabic.isl
+        shell: pwsh
+        run: |
+          function Find-Iscc {
+            $c = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+              (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+            )
+            $c | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host 'Inno Setup not preinstalled; installing via Chocolatey.'
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found after install.' }
+          $ver = [version](Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion.Split(' ')[0]
+          Write-Host "ISCC: $iscc (version $ver)"
+          if ($ver -lt [version]'6.3') { throw "Inno Setup $ver is older than 6.3." }
+          $isl = Join-Path (Split-Path -Parent $iscc) 'Languages\Arabic.isl'
+          if (-not (Test-Path -LiteralPath $isl)) { throw "Arabic.isl missing: $isl" }
+
+      - name: Build installer
+        shell: pwsh
+        run: ./installer/make-installer.ps1
+
+      - name: Verify installer output
+        id: verify
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $f = "dist\Twindro-Setup-$($env:VERSION).exe"
+          if (-not (Test-Path -LiteralPath $f)) { throw "Installer not found: $f" }
+          if ((Get-Item -LiteralPath $f).Length -lt 1MB) { throw "Installer suspiciously small: $f" }
+          "path=$f" >> $env:GITHUB_OUTPUT
+
+      - name: Upload installer artifact
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: Twindro-Setup
+          path: ${{ steps.verify.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Show artifact id
+        shell: pwsh
+        run: Write-Host "artifact-id=${{ steps.upload.outputs.artifact-id }}"
+
+  # ---------------------------------------------------------------------------
+  # PLACEHOLDER - code signing (not active)
+  # A "submit signing request" job/step will be added here after SignPath
+  # approval. It will consume needs.build.outputs.artifact-id (the unsigned
+  # 'Twindro-Setup' artifact). Inputs intentionally left undefined until then.
+  #
+  # sign:
+  #   needs: build
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - # TODO: fill in after SignPath approval
+  # ---------------------------------------------------------------------------

@@ -31,6 +31,7 @@
     <None Include="Assets\app.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="scrcpy\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The Store-only visual assets must not be copied into the default unpackaged output (the Windows App SDK

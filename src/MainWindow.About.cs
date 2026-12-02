@@ -71,6 +71,7 @@ public sealed partial class MainWindow
         var desc = Tx(T("about.desc"), "SecondaryBody");
         desc.Margin = new Thickness(0, 4, 0, 0);
         texts.Children.Add(desc);
+        texts.Children.Add(Tx(T("about.mit"), "SecondaryBody"));
         Grid.SetColumn(texts, 1);
         g.Children.Add(texts);
         return g;
@@ -358,6 +359,7 @@ public sealed partial class MainWindow
     {
         var comps = new (string Name, string Licence)[]
         {
+            ("Twindro", "MIT"),
             ("scrcpy", "Apache-2.0"),
             ("Android Debug Bridge (adb)", "Apache-2.0"),
             ("SDL", "zlib"),
@@ -382,7 +384,9 @@ public sealed partial class MainWindow
         var rows = new List<UIElement> { list };
         var notices = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.txt");
         var scrcpyLicence = Path.Combine(AppContext.BaseDirectory, "scrcpy", "LICENSE.txt");
+        var ownLicence = Path.Combine(AppContext.BaseDirectory, "LICENSE.txt");
         var buttons = new List<Button>();
+        if (File.Exists(ownLicence)) buttons.Add(LinkButton("", T("about.mit.btn"), ownLicence));
         if (File.Exists(notices)) buttons.Add(LinkButton("", T("about.notices"), notices));
         if (File.Exists(scrcpyLicence)) buttons.Add(LinkButton("", T("about.licence"), scrcpyLicence));
         if (buttons.Count > 0) rows.Add(ButtonRow(buttons.ToArray()));

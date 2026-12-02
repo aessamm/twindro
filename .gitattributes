@@ -1,0 +1,32 @@
+# Normalise line endings for text files; keep the working tree native on checkout.
+* text=auto
+
+# Source and project files
+*.cs        text diff=csharp
+*.xaml      text
+*.csproj    text
+*.props     text
+*.manifest  text
+*.md        text
+*.txt       text
+*.json      text
+*.svg       text
+*.html      text
+
+# Inno Setup scripts/languages: keep bytes exactly as committed (encoding / BOM / CRLF),
+# so git never rewrites them into something the compiler reads differently.
+*.iss       -text
+*.isl       -text
+
+# PowerShell: CRLF in the working tree on Windows
+*.ps1       text eol=crlf
+*.bat       text eol=crlf
+*.vbs       text eol=crlf
+
+# Binaries: never diff or convert
+*.png       binary
+*.ico       binary
+*.exe       binary
+*.dll       binary
+*.pfx       binary
+scrcpy-server binary

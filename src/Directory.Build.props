@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Store (MSIX) build, opt-in: dotnet build -c Release -p:StoreBuild=true   (see store\make-msix.ps1).
+    It gets its own obj/bin so it can never clobber or contaminate the default unpackaged build.
+  -->
+  <PropertyGroup Condition="'$(StoreBuild)' == 'true'">
+    <!-- GetFullPath: an un-normalised ".." path makes the XAML compiler's generated files get compiled twice. -->
+    <BaseIntermediateOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\build\store\obj\'))</BaseIntermediateOutputPath>
+    <BaseOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\build\store\bin\'))</BaseOutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(StoreBuild)' == 'true' and $(MSBuildProjectDirectory.Length) &gt; 100">
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\TwindroBuild\store\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(LOCALAPPDATA)\TwindroBuild\store\bin\</BaseOutputPath>
+  </PropertyGroup>
+
+  <!--
+    The WinUI resource (PRI) tooling fails once paths exceed Windows' 260-character limit.
+    When the project sits in a deep folder, keep the intermediate/build output in a short path instead.
+  -->
+  <PropertyGroup Condition="'$(StoreBuild)' != 'true' and $(MSBuildProjectDirectory.Length) &gt; 100">
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\TwindroBuild\obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(LOCALAPPDATA)\TwindroBuild\bin\</BaseOutputPath>
+  </PropertyGroup>
+</Project>

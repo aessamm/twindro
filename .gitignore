@@ -1,0 +1,46 @@
+# ---- Build output ----
+bin/
+obj/
+dist/
+[Dd]ebug/
+[Rr]elease/
+x64/
+*.user
+*.suo
+*.binlog
+*.nupkg
+TestResults/
+
+# ---- Runnable copy of the app (not source) ----
+/Twindro/
+/app/
+
+# ---- IDE / editor files ----
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# ---- Local tooling (regenerable, machine-specific) ----
+# graft's graph cache; its .ignore companion only re-admits it to local search.
+/graft/
+/.ignore
+/.claude/
+/.codegraph/
+/.gitnexus/
+/.graft/
+
+# ---- OS junk ----
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- Secrets / signing material (never commit) ----
+*.pfx
+*.snk
+*.p12
+*.env
+.env.*
+
+# NOTE: src/scrcpy/** (bundled scrcpy binaries) and src/Assets/** ARE committed.
+/build/

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bezel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A5B4FC"/><stop offset="1" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E293B"/><stop offset="1" stop-color="#0B1020"/>
+    </linearGradient>
+    <linearGradient id="lit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/><stop offset=".5" stop-color="#6366F1"/><stop offset="1" stop-color="#E879F9"/>
+    </linearGradient>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#818CF8"/><stop offset="1" stop-color="#3730A3"/>
+    </linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#0B1020" flood-opacity=".35"/>
+    </filter>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <g filter="url(#drop)">
+    <rect x="114" y="184" width="28" height="26" fill="#4338CA"/>
+    <rect x="74" y="206" width="108" height="15" rx="7.5" fill="url(#base)"/>
+    <rect x="12" y="32" width="232" height="158" rx="26" fill="url(#bezel)"/>
+    <rect x="21" y="41" width="214" height="140" rx="18" fill="url(#panel)"/>
+  </g>
+  <rect x="94" y="56" width="68" height="110" rx="15" fill="url(#lit)" filter="url(#glow)" opacity=".75"/>
+  <rect x="94" y="56" width="68" height="110" rx="15" fill="url(#lit)"/>
+  <rect x="94" y="56" width="68" height="110" rx="15" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+  <rect x="118" y="63" width="20" height="5" rx="2.5" fill="#fff" fill-opacity=".9"/>
+</svg>

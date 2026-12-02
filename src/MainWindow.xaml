@@ -1,0 +1,10 @@
+<Window
+    x:Class="Twindro.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+    <!-- The whole UI is built in code (MainWindow.xaml.cs) so it can be rebuilt when the language changes. -->
+    <Grid x:Name="Root" />
+</Window>

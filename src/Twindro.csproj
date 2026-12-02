@@ -1,0 +1,70 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <Version>1.0.0</Version>
+    <Company>Ahmed Essam Elhabiby</Company>
+    <Authors>Ahmed Essam Elhabiby</Authors>
+    <Copyright>Copyright © 2026 Ahmed Essam Elhabiby</Copyright>
+    <RootNamespace>Twindro</RootNamespace>
+    <AssemblyName>Twindro</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <!-- Unpackaged: a plain folder with an .exe, no MSIX and no separate runtime install. -->
+    <WindowsPackageType Condition="'$(StoreBuild)' != 'true'">None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shipped next to the .exe: the icon, the bundled scrcpy release (unmodified) and its licence notices. -->
+    <None Include="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\app.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="scrcpy\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The Store-only visual assets must not be copied into the default unpackaged output (the Windows App SDK
+       adds every image under Assets as Content). -->
+  <ItemGroup Condition="'$(StoreBuild)' != 'true'">
+    <Content Remove="Assets\Store\**" />
+    <None Remove="Assets\Store\**" />
+  </ItemGroup>
+
+  <!--
+    Microsoft Store build (opt-in): dotnet build -c Release -p:StoreBuild=true, normally via store\make-msix.ps1.
+    Single-project MSIX, still self-contained .NET and Windows App SDK, x64 only. Left UNSIGNED: the Store signs it.
+    The default build above is untouched and keeps producing the unpackaged folder.
+  -->
+  <PropertyGroup Condition="'$(StoreBuild)' == 'true'">
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <UapAppxPackageBuildMode>StoreUpload</UapAppxPackageBuildMode>
+    <!-- The Store build keeps its obj/bin elsewhere (Directory.Build.props), so the default build's src/obj and src/bin
+         are no longer excluded from the default globs and would be compiled in again. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    <AppxPackageDir>$(MSBuildThisFileDirectory)..\dist\store\</AppxPackageDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(StoreBuild)' == 'true'">
+    <Content Include="Assets\Store\**\*.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+  </ItemGroup>
+
+</Project>

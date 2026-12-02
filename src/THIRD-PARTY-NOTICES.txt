@@ -1,0 +1,30 @@
+Twindro bundles an unmodified copy of the official scrcpy release for Windows
+(scrcpy-win64-v5.0.1) in the "scrcpy" folder next to this file.
+
+scrcpy
+  Copyright (C) 2018 Genymobile
+  Copyright (C) 2018-2026 Romain Vimont
+  Licensed under the Apache License, Version 2.0.
+  Source: https://github.com/Genymobile/scrcpy
+  The full licence text is in scrcpy\LICENSE.txt.
+
+The scrcpy release itself ships these third-party components, redistributed here unchanged:
+
+  adb (Android Debug Bridge), AdbWinApi.dll, AdbWinUsbApi.dll
+    Copyright (C) The Android Open Source Project - Apache License, Version 2.0
+    https://android.googlesource.com/platform/packages/modules/adb
+
+  SDL (SDL3.dll)
+    Copyright (C) Sam Lantinga - zlib licence
+    https://www.libsdl.org
+
+  FFmpeg (avcodec, avformat, avutil, swresample DLLs)
+    Copyright (C) the FFmpeg developers - GNU LGPL version 2.1 or later
+    https://ffmpeg.org  (source: https://github.com/FFmpeg/FFmpeg)
+
+  libusb (libusb-1.0.dll)
+    Copyright (C) the libusb developers - GNU LGPL version 2.1
+    https://libusb.info  (source: https://github.com/libusb/libusb)
+
+The LGPL libraries are separate DLL files; you may replace them with your own builds.
+Twindro is an independent front end and is not affiliated with or endorsed by Genymobile.

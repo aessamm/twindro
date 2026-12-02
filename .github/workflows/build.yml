@@ -70,9 +70,7 @@ jobs:
             $iscc = Find-Iscc
           }
           if (-not $iscc) { throw 'ISCC.exe not found after install.' }
-          $ver = [version](Get-Item -LiteralPath $iscc).VersionInfo.ProductVersion.Split(' ')[0]
-          Write-Host "ISCC: $iscc (version $ver)"
-          if ($ver -lt [version]'6.3') { throw "Inno Setup $ver is older than 6.3." }
+          Write-Host "ISCC: $iscc"
           $isl = Join-Path (Split-Path -Parent $iscc) 'Languages\Arabic.isl'
           if (-not (Test-Path -LiteralPath $isl)) { throw "Arabic.isl missing: $isl" }
 

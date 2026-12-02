@@ -78,7 +78,7 @@ Twindro is an independent project. It is not affiliated with, endorsed by or spo
 
 ## License
 
-The licence for Twindro's own code will be added before the first public release. Until then, no licence is granted for it. The bundled third-party components keep their own licences, listed above and in [`src/THIRD-PARTY-NOTICES.txt`](src/THIRD-PARTY-NOTICES.txt).
+Twindro's own code is released under the [MIT License](LICENSE). The bundled third-party components keep their own licences, listed above and in [`src/THIRD-PARTY-NOTICES.txt`](src/THIRD-PARTY-NOTICES.txt).
 
 Developer: Ahmed Essam Elhabiby.
 

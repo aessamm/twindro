@@ -32,12 +32,14 @@ Twindro is a free Windows desktop app that shows your Android phone's screen on 
 
 ## Install
 
+**From the Microsoft Store (recommended):** [get Twindro from the Microsoft Store](https://apps.microsoft.com/detail/9NH06VSJ8ZWR). It installs without a SmartScreen warning and updates through the Store.
+
+**From GitHub:**
+
 1. Download the latest installer, `Twindro-Setup-<version>.exe`, from [GitHub Releases](https://github.com/aessamm/twindro/releases).
 2. Run it and follow the steps. The installer is available in English and Arabic.
 
-The installer is currently **not code-signed**, so Windows SmartScreen may show a warning. Choose **More info**, then **Run anyway**.
-
-A Microsoft Store version has been submitted and is in certification. Once it is approved, it will be available from the Store without the SmartScreen warning.
+The GitHub installer is **not code-signed**, so Windows SmartScreen may show a warning. Choose **More info**, then **Run anyway**.
 
 ## Build from source
 
@@ -82,7 +84,7 @@ Twindro collects no personal data. The only internet connection it makes is the 
 
 ## Code signing
 
-The GitHub installer is not code-signed. The Microsoft Store version, once it is approved, is signed by Microsoft.
+The GitHub installer is not code-signed. The [Microsoft Store version](https://apps.microsoft.com/detail/9NH06VSJ8ZWR) is signed by Microsoft.
 
 Releases are built from this repository by the [GitHub Actions workflow](.github/workflows/build.yml) on GitHub-hosted runners. Bundled third-party files are included unmodified.
 
@@ -121,10 +123,14 @@ Developer: Ahmed Essam Elhabiby.
 
 ### التثبيت
 
+**من متجر Microsoft (الأفضل):** [ثبّت Twindro من متجر Microsoft](https://apps.microsoft.com/detail/9NH06VSJ8ZWR). يُثبَّت بدون تحذير SmartScreen ويتحدّث من المتجر.
+
+**من GitHub:**
+
 1. نزّل ملف التثبيت `Twindro-Setup-<version>.exe` من صفحة [الإصدارات على GitHub](https://github.com/aessamm/twindro/releases).
 2. شغّل الملف واتبع الخطوات.
 
-ملف التثبيت غير موقّع رقميًا حاليًا، فقد يعرض ويندوز تحذير SmartScreen. اختر «مزيد من المعلومات» ثم «تشغيل على أي حال». أُرسلت نسخة إلى متجر Microsoft وهي قيد المراجعة، وستتوفر منه بدون هذا التحذير بعد الموافقة عليها.
+ملف التثبيت على GitHub غير موقّع رقميًا، فقد يعرض ويندوز تحذير SmartScreen. اختر «مزيد من المعلومات» ثم «تشغيل على أي حال».
 
 ### إخلاء مسؤولية
 

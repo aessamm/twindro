@@ -104,13 +104,13 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # PLACEHOLDER - code signing (not active)
-  # A "submit signing request" job/step will be added here after SignPath
-  # approval. It will consume needs.build.outputs.artifact-id (the unsigned
-  # 'Twindro-Setup' artifact). Inputs intentionally left undefined until then.
+  # The installer is not signed. If a signing service is added later, its
+  # job goes here and consumes needs.build.outputs.artifact-id (the unsigned
+  # 'Twindro-Setup' artifact).
   #
   # sign:
   #   needs: build
   #   runs-on: ubuntu-latest
   #   steps:
-  #     - # TODO: fill in after SignPath approval
+  #     - # TODO: fill in when a signing service is chosen
   # ---------------------------------------------------------------------------

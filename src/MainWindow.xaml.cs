@@ -22,10 +22,12 @@ public sealed partial class MainWindow : Window
     sealed class Saved
     {
         public string? Serial { get; set; }
+        public string? WifiAddress { get; set; }
         public string? Lang { get; set; }
         public string? Theme { get; set; }
         public string? CustomScrcpyPath { get; set; }
         public bool AutoCheckUpdates { get; set; } = true;
+        public bool SetupSeen { get; set; }
         public DateTime LastUpdateCheck { get; set; }
         public List<string> Pinned { get; set; } = new();
         public Dictionary<string, string> Opts { get; set; } = new();
@@ -73,7 +75,7 @@ public sealed partial class MainWindow : Window
     readonly List<string> _pinned = new(); // option flags the user pinned to Home
     string _serial = "";
     List<DeviceItem> _devices = new();
-    readonly List<Process> _procs = new();
+    readonly List<Session> _sessions = new();
     readonly HashSet<Process> _stopping = new();
     readonly StringBuilder _log = new();
     int _logPending;
@@ -111,7 +113,7 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
 
         Closed += (_, _) => SaveState();
-        _ = RefreshDevicesAsync();
+        _ = InitialRefreshAsync();
         _ = SilentUpdateCheckAsync();
     }
 
@@ -152,6 +154,8 @@ public sealed partial class MainWindow : Window
         };
         _nav.MenuItems.Add(NavItem("home", ""));
         _nav.MenuItems.Add(NavItem("all", ""));
+        _nav.FooterMenuItems.Add(NavItem("setup", ""));
+        _nav.FooterMenuItems.Add(NavItem("keys", ""));
         _nav.FooterMenuItems.Add(NavItem("log", ""));
         _nav.FooterMenuItems.Add(NavItem("about", ""));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_items["about"], "AboutItem");
@@ -191,7 +195,7 @@ public sealed partial class MainWindow : Window
         _startBtn = new Button { MinWidth = 170, Height = 40 };
         _startBtn.Click += async (_, _) =>
         {
-            if (IsRunning) await StopAsync(); else await StartAsync();
+            if (IsSelectedRunning) await StopAsync(); else await StartAsync();
         };
         Grid.SetColumn(_startBtn, 2);
         bar.Children.Add(_startBtn);
@@ -227,6 +231,8 @@ public sealed partial class MainWindow : Window
             "all" => AllPage(),
             "log" => LogPage(),
             "about" => AboutPage(),
+            "setup" => SetupPage(),
+            "keys" => ShortcutsPage(),
             "settings" => SettingsPage(),
             _ => HomePage(),
         };
@@ -328,10 +334,42 @@ public sealed partial class MainWindow : Window
 
     static Button IconButton(string glyph, string text)
     {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        sp.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14 });
-        sp.Children.Add(new TextBlock { Text = text });
-        return new Button { Content = sp };
+        // Icon + text that is trimmed with "…" (not cut hard) when the button is too narrow.
+        var g = new Grid { ColumnSpacing = 8 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14 });
+        var tb = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(tb, 1);
+        g.Children.Add(tb);
+        return new Button { Content = g };
+    }
+
+    /// <summary>Re-places the grid's children into 1, 2 or more equal columns whenever its width changes.</summary>
+    static void MakeResponsiveGrid(Grid grid, Func<double, int> columnsFor)
+    {
+        int current = -1;
+        void Layout(double width)
+        {
+            int cols = Math.Max(1, columnsFor(width));
+            if (cols == current) return;
+            current = cols;
+            grid.ColumnDefinitions.Clear();
+            grid.RowDefinitions.Clear();
+            for (int c = 0; c < cols; c++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            int rows = (grid.Children.Count + cols - 1) / cols;
+            for (int r = 0; r < rows; r++)
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int i = 0; i < grid.Children.Count; i++)
+            {
+                var el = (FrameworkElement)grid.Children[i];
+                Grid.SetColumn(el, i % cols);
+                Grid.SetRow(el, i / cols);
+            }
+        }
+        grid.SizeChanged += (_, e) => Layout(e.NewSize.Width);
+        Layout(double.PositiveInfinity);
     }
 
     // =====================================================================  state
@@ -366,7 +404,13 @@ public sealed partial class MainWindow : Window
     {
         recordPath = null;
         var args = new List<string>();
-        if (_devices.Count > 1 && _devices.Any(d => d.Serial == _serial)) args.Add("--serial=" + _serial);
+        var key = SelectedKey();
+        if (key.Length > 0)
+        {
+            args.Add("--serial=" + key);
+            // Tell the phone windows apart unless the user chose a title.
+            if (S("window-title").Length == 0 && SelectedDevice is { } sel) args.Add("--window-title=" + DisplayName(sel));
+        }
         foreach (var o in Options.All)
         {
             var a = ToArg(o, S(o.Flag));
@@ -410,11 +454,13 @@ public sealed partial class MainWindow : Window
             if (!File.Exists(StateFile)) return;
             var s = JsonSerializer.Deserialize<Saved>(File.ReadAllText(StateFile));
             if (s == null) return;
+            _setupSeen = s.SetupSeen;
             _customPath = s.CustomScrcpyPath ?? "";
             _autoCheck = s.AutoCheckUpdates;
             _lastUpdateCheck = s.LastUpdateCheck.Kind == DateTimeKind.Local ? s.LastUpdateCheck.ToUniversalTime() : s.LastUpdateCheck;
             _pinned.AddRange(s.Pinned.Where(f => Options.All.Any(o => o.Flag == f)).Distinct());
             _serial = s.Serial ?? "";
+            _wifiAddress = s.WifiAddress ?? "";
             if (s.Lang is "ar" or "en") _lang = s.Lang;
             if (s.Theme is "light" or "dark" or "system") _theme = s.Theme;
             foreach (var (k, v) in s.Opts) _s[k] = v;
@@ -426,7 +472,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), Serial = _serial, Lang = _lang, Theme = _theme, Opts = new(_s) };
+            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, Opts = new(_s) };
             Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
             File.WriteAllText(StateFile, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -457,7 +503,9 @@ public sealed partial class MainWindow : Window
     UIElement HomePage()
     {
         var p = PagePanel(T("home.title"), T("home.sub"));
-        p.Children.Add(DeviceCard());
+        _homePanel = p;
+        p.Children.Add(_devCard = DeviceCard());
+        if ((_devices.FirstOrDefault(d => d.Serial == _serial) ?? _devices.FirstOrDefault())?.Status == "device") p.Children.Add(ToolsCard());
 
         // What do you want to do?
         p.Children.Add(Section(T("home.what")));
@@ -487,6 +535,8 @@ public sealed partial class MainWindow : Window
             cam.SelectionChanged += (_, _) => Set("camera-facing", cam.SelectedIndex switch { 1 => "front", 2 => "back", _ => "" });
             p.Children.Add(Card("", T("q.camera"), T("q.camera.d"), cam));
         }
+
+        if (mode == 0) p.Children.Add(PresetsSection());
 
         p.Children.Add(Section(T("home.quick")));
 
@@ -573,15 +623,33 @@ public sealed partial class MainWindow : Window
         var refresh = IconButton("", T("dev.refresh"));
         refresh.Click += async (_, _) => await RefreshDevicesAsync();
 
+        var howto = new Button { Content = T("dev.howto") };
+        howto.Click += (_, _) => Go("setup");
+
         if (_devices.Count == 0)
-            return Card("", T("dev.none"), T("dev.help"), refresh);
+        {
+            var none = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            if (_wifiAddress.Length > 0)
+            {
+                var reconnect = new Button { Content = T("wifi.reconnect") };
+                reconnect.Click += async (_, _) => await ReconnectWifiAsync(false);
+                none.Children.Add(reconnect);
+            }
+            var noCable = new Button { Content = T("wifi.open") };
+            noCable.Click += async (_, _) => await ShowWirelessDialogAsync();
+            none.Children.Add(noCable);
+            none.Children.Add(howto);
+            none.Children.Add(refresh);
+            return Card("", T("dev.none"), T("dev.help"), none);
+        }
 
         var current = _devices.FirstOrDefault(d => d.Serial == _serial) ?? _devices[0];
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (current.Status != "device") right.Children.Add(howto);
         if (_devices.Count > 1)
         {
             var pick = new ComboBox { MinWidth = 200 };
-            foreach (var d in _devices) pick.Items.Add(d.Name);
+            foreach (var d in _devices) pick.Items.Add(DeviceLabel(d));
             pick.SelectedIndex = _devices.IndexOf(current);
             pick.SelectionChanged += (_, _) =>
             {
@@ -595,7 +663,7 @@ public sealed partial class MainWindow : Window
             right.Children.Add(pick);
         }
         right.Children.Add(refresh);
-        return Card("", current.Name, DeviceStatusText(current), right);
+        return Card("", DeviceLabel(current), DeviceStatusText(current), right);
     }
 
     static string DeviceStatusText(DeviceItem d) => d.Status switch
@@ -974,7 +1042,7 @@ public sealed partial class MainWindow : Window
         return "adb";
     }
 
-    async Task RefreshDevicesAsync()
+    async Task RefreshDevicesAsync(bool quiet = false)
     {
         var found = new List<DeviceItem>();
         try
@@ -995,7 +1063,7 @@ public sealed partial class MainWindow : Window
                 var model = parts.FirstOrDefault(x => x.StartsWith("model:"))?[6..].Replace('_', ' ');
                 found.Add(new DeviceItem(parts[0], model ?? parts[0], parts[1]));
             }
-            Log($"[adb] {found.Count} device(s) found");
+            if (!quiet) Log($"[adb] {found.Count} device(s) found");
         }
         catch (Exception ex)
         {
@@ -1006,13 +1074,12 @@ public sealed partial class MainWindow : Window
         if (found.Count > 0 && found.All(d => d.Serial != _serial)) _serial = found[0].Serial;
         UpdateStatus();
         if (_page == "home") ShowPage("home");
+        else if (_page == "setup") UpdateSetupStatus();
     }
-
-    bool IsRunning => _procs.Any(p => { try { return !p.HasExited; } catch { return false; } });
 
     void UpdateRunState()
     {
-        bool running = IsRunning;
+        bool running = IsSelectedRunning;
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
         sp.Children.Add(new FontIcon { Glyph = running ? "" : "", FontSize = 14 });
         sp.Children.Add(new TextBlock { Text = T(running ? "stop" : "start"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
@@ -1023,10 +1090,15 @@ public sealed partial class MainWindow : Window
 
     void UpdateStatus()
     {
-        if (IsRunning) { _statusText.Text = T("status.running"); return; }
-        if (_devices.Count == 0) { _statusText.Text = T("status.none"); return; }
-        var d = _devices.FirstOrDefault(x => x.Serial == _serial) ?? _devices[0];
-        _statusText.Text = d.Status == "device" ? $"{d.Name} — {T("status.ready")}" : $"{d.Name} — {DeviceStatusText(d)}";
+        var d = SelectedDevice;
+        bool selRunning = IsSelectedRunning;
+        string text;
+        if (d == null) text = selRunning ? T("status.running") : T("status.none");
+        else if (selRunning) text = $"{DisplayName(d)} — {T("status.showing")}";
+        else text = d.Status == "device" ? $"{DisplayName(d)} — {T("status.ready")}" : $"{DisplayName(d)} — {DeviceStatusText(d)}";
+        int others = OtherRunningCount();
+        if (others > 0) text += T(selRunning ? "status.more" : "status.others").Replace("{0}", others.ToString());
+        _statusText.Text = text;
     }
 
     string? ScrcpyExe()
@@ -1040,6 +1112,7 @@ public sealed partial class MainWindow : Window
     {
         var exe = ScrcpyExe();
         if (exe == null) return;
+        if (IsSelectedRunning) return;
 
         // OTG and "connect to this address" do not need a phone that adb already sees.
         bool needsDevice = S("otg") != "1" && S("tcpip").Length <= 2;
@@ -1048,17 +1121,18 @@ public sealed partial class MainWindow : Window
             _startBtn.IsEnabled = false;
             await RefreshDevicesAsync();
             _startBtn.IsEnabled = true;
-            if (!_devices.Any(d => d.Status == "device"))
+            if (SelectedDevice?.Status != "device")
             {
-                var waiting = _devices.FirstOrDefault(d => d.Status == "unauthorized");
-                ShowInfo(InfoBarSeverity.Warning, T("msg.nodevice"), waiting != null ? T("dev.unauthorized") : T("msg.nodevice.d"));
+                bool waiting = SelectedDevice?.Status == "unauthorized";
+                ShowInfo(InfoBarSeverity.Warning, T("msg.nodevice"), waiting ? T("dev.unauthorized") : T("msg.nodevice.d"),
+                    T("dev.howto"), () => Go("setup"));
                 return;
             }
         }
 
         _info.IsOpen = false;
         var args = BuildArgs(out var recordPath);
-        Launch(exe, args, track: true, recordPath);
+        Launch(exe, args, track: true, recordPath, SelectedKey(), SelectedSerial);
     }
 
     void RunTool(string flag)
@@ -1066,12 +1140,12 @@ public sealed partial class MainWindow : Window
         var exe = ScrcpyExe();
         if (exe == null) return;
         var args = new List<string>();
-        if (flag != "--version" && _devices.Count > 1 && _devices.Any(d => d.Serial == _serial)) args.Add("--serial=" + _serial);
+        if (flag != "--version" && SelectedKey().Length > 0) args.Add("--serial=" + SelectedKey());
         args.Add(flag);
         Launch(exe, args, track: false, null);
     }
 
-    void Launch(string exe, List<string> args, bool track, string? recordPath)
+    void Launch(string exe, List<string> args, bool track, string? recordPath, string key = "", string serial = "")
     {
         try
         {
@@ -1099,9 +1173,10 @@ public sealed partial class MainWindow : Window
                 Log($"[exit code {code}]");
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    _procs.Remove(p);
+                    _sessions.RemoveAll(s => s.Proc == p);
                     bool stoppedByUser = _stopping.Remove(p);
                     UpdateRunState();
+                    RefreshDeviceCard();
                     if (!track) return;
                     if (code != 0 && !stoppedByUser)
                         ShowInfo(InfoBarSeverity.Error, T("msg.failed"), lastError ?? T("msg.failed.d"), T("msg.showlog"), () => Go("log"));
@@ -1116,8 +1191,9 @@ public sealed partial class MainWindow : Window
             p.BeginErrorReadLine();
             if (track)
             {
-                _procs.Add(p);
+                _sessions.Add(new Session(key, serial, p));
                 UpdateRunState();
+                RefreshDeviceCard();
             }
         }
         catch (Exception ex)
@@ -1129,7 +1205,8 @@ public sealed partial class MainWindow : Window
 
     async Task StopAsync()
     {
-        foreach (var p in _procs.ToList())
+        var serial = SelectedSerial;
+        foreach (var p in _sessions.Where(s => s.Serial == serial).Select(s => s.Proc).ToList())
         {
             _stopping.Add(p);
             // Closing the window lets scrcpy restore the phone's settings; kill only if that does not work.

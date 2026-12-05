@@ -7,8 +7,8 @@ namespace Twindro;
 /// <summary>Several phones at once: which scrcpy process belongs to which phone, and unique phone names.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Key = the serial passed with --serial ("" when none was); Serial = the phone it was started for ("" when none).</summary>
-    sealed record Session(string Key, string Serial, Process Proc);
+    /// <summary>Key = the serial passed with --serial ("" when none was); Serial = the phone it was started for ("" when none); IsApp = a Phone apps window rather than the phone screen.</summary>
+    sealed record Session(string Key, string Serial, Process Proc, bool IsApp = false);
 
     Border? _devCard;
     StackPanel? _homePanel;   // the Home page panel that holds _devCard
@@ -27,9 +27,11 @@ public sealed partial class MainWindow
 
     bool IsRunning => _sessions.Any(s => Alive(s.Proc));
 
+    /// <summary>Any window (phone screen or app) of that phone is open: drives the running dot.</summary>
     bool IsDeviceRunning(string serial) => _sessions.Any(s => s.Serial == serial && Alive(s.Proc));
 
-    bool IsSelectedRunning => IsDeviceRunning(SelectedSerial);
+    /// <summary>The phone screen is showing. App windows do not count, so Start/Stop only reflects the main screen.</summary>
+    bool IsSelectedRunning => _sessions.Any(s => s.Serial == SelectedSerial && !s.IsApp && Alive(s.Proc));
 
     /// <summary>Phones (other than the selected one) that have a session running.</summary>
     int OtherRunningCount() => _sessions.Where(s => Alive(s.Proc) && s.Serial != SelectedSerial).Select(s => s.Serial).Distinct().Count();

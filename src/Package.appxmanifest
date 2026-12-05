@@ -4,13 +4,14 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  IgnorableNamespaces="uap uap5 rescap">
 
   <Identity
     Name="AhmedEssamElhabiby.Twindro"
     Publisher="CN=20678800-E433-4CC1-81DB-F43ABBFFBF66"
-    Version="1.1.0.0"
+    Version="1.2.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -30,7 +31,7 @@
   </Resources>
 
   <Applications>
-    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+    <Application Id="App" Executable="Twindro.exe" EntryPoint="$targetentrypoint$">
       <uap:VisualElements
         DisplayName="Twindro"
         Description="A graphical front-end for scrcpy to mirror and control an Android device from the PC."
@@ -40,6 +41,12 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Store\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\Store\SplashScreen.png" BackgroundColor="#1F1F1F" />
       </uap:VisualElements>
+      <!-- "Start Twindro with Windows" (Settings page). Off until the user turns it on. -->
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="Twindro.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="TwindroStartup" Enabled="false" DisplayName="Twindro" />
+        </uap5:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

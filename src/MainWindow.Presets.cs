@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     static readonly string[] PresetManagedKeys =
     {
         "max-size", "video-bit-rate", "max-fps", "show-touches", "stay-awake", "turn-screen-off",
-        "always-on-top", "fullscreen", "no-control", "no-audio", AutoRecord,
+        "always-on-top", "fullscreen", "no-control", "no-audio", "gamepad", AutoRecord,
     };
 
     // id, icon glyph, values to set
@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     {
         ("present", "\uE7F4", new[] { ("show-touches", "1"), ("stay-awake", "1"), ("fullscreen", "1") }),
         ("tutorial", "\uE714", new[] { ("show-touches", "1"), ("stay-awake", "1"), (AutoRecord, "1") }),
-        ("games", "\uE7FC", new[] { ("video-bit-rate", "16M"), ("stay-awake", "1"), ("fullscreen", "1") }),
+        ("games", "\uE7FC", new[] { ("video-bit-rate", "16M"), ("stay-awake", "1"), ("fullscreen", "1"), ("gamepad", "uhid") }),
         ("private", "\uE72E", new[] { ("turn-screen-off", "1"), ("stay-awake", "1") }),
         ("watch", "\uE7B3", new[] { ("no-control", "1"), ("always-on-top", "1"), ("max-size", "1280"), ("video-bit-rate", "4M") }),
     };

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -28,9 +28,16 @@ public sealed partial class MainWindow : Window
         public string? CustomScrcpyPath { get; set; }
         public bool AutoCheckUpdates { get; set; } = true;
         public bool SetupSeen { get; set; }
+        public bool StartWithWindows { get; set; }
+        public bool CloseToTray { get; set; }
+        public bool TrayTipShown { get; set; }
+        public bool AutoShow { get; set; }
         public DateTime LastUpdateCheck { get; set; }
         public List<string> Pinned { get; set; } = new();
+        public List<PinnedApp> PinnedApps { get; set; } = new();
         public Dictionary<string, string> Opts { get; set; } = new();
+        public string? PhoneKey { get; set; }  // whose options Opts currently holds
+        public Dictionary<string, Dictionary<string, string>> PhoneOpts { get; set; } = new();  // hardware serial -> that phone's options
     }
 
     const string AutoRecord = "@record"; // Home's "Record a video" switch: file name is generated at start
@@ -74,6 +81,8 @@ public sealed partial class MainWindow : Window
     string _customPath = "";  // set only when the user picks another scrcpy in Settings
     readonly List<string> _pinned = new(); // option flags the user pinned to Home
     string _serial = "";
+    string _phoneKey = "";    // hardware serial of the phone whose options _s holds ("" = not known yet)
+    readonly Dictionary<string, Dictionary<string, string>> _phoneOpts = new(); // per-phone option values
     List<DeviceItem> _devices = new();
     readonly List<Session> _sessions = new();
     readonly HashSet<Process> _stopping = new();
@@ -112,7 +121,8 @@ public sealed partial class MainWindow : Window
         BuildUi();
         ApplyTheme();
 
-        Closed += (_, _) => SaveState();
+        Closed += (_, _) => { SaveState(); TrayShutdown(); };
+        InitTray();
         _ = InitialRefreshAsync();
         _ = SilentUpdateCheckAsync();
     }
@@ -153,6 +163,8 @@ public sealed partial class MainWindow : Window
             IsTitleBarAutoPaddingEnabled = false,
         };
         _nav.MenuItems.Add(NavItem("home", ""));
+        _nav.MenuItems.Add(NavItem("apps", ""));
+        _nav.MenuItems.Add(NavItem("files", ""));
         _nav.MenuItems.Add(NavItem("all", ""));
         _nav.FooterMenuItems.Add(NavItem("setup", ""));
         _nav.FooterMenuItems.Add(NavItem("keys", ""));
@@ -161,6 +173,7 @@ public sealed partial class MainWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_items["about"], "AboutItem");
         _host = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         _nav.Content = _host;
+        _host.SizeChanged += (_, _) => FitPageWidth();
         _nav.Loaded += (_, _) =>
         {
             if (_nav.SettingsItem is NavigationViewItem si)
@@ -228,6 +241,8 @@ public sealed partial class MainWindow : Window
         _catCounts.Clear();
         _host.Content = tag switch
         {
+            "apps" => AppsPage(),
+            "files" => FilesPage(),
             "all" => AllPage(),
             "log" => LogPage(),
             "about" => AboutPage(),
@@ -237,7 +252,16 @@ public sealed partial class MainWindow : Window
             _ => HomePage(),
         };
         _host.ChangeView(null, 0, null, true);
+        FitPageWidth();
         RefreshDerived();
+    }
+
+    // The scroll area lays a page out at the width the page asks for. A page with only short
+    // text asks for little and then spills out to the right, so give every page the full width (up to its MaxWidth).
+    void FitPageWidth()
+    {
+        if (_host.Content is FrameworkElement page && _host.ActualWidth > 0)
+            page.Width = Math.Min(page.MaxWidth, _host.ActualWidth);
     }
 
     void ApplyTheme()
@@ -319,6 +343,9 @@ public sealed partial class MainWindow : Window
         if (control != null)
         {
             control.VerticalAlignment = VerticalAlignment.Center;
+            // Screen readers announce the card's title for its switch or list, unless the caller already named it.
+            if (string.IsNullOrEmpty(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(control)))
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control, title);
             Grid.SetColumn(control, 2);
             g.Children.Add(control);
         }
@@ -455,15 +482,22 @@ public sealed partial class MainWindow : Window
             var s = JsonSerializer.Deserialize<Saved>(File.ReadAllText(StateFile));
             if (s == null) return;
             _setupSeen = s.SetupSeen;
+            _startWithWindows = s.StartWithWindows;
+            _closeToTray = s.CloseToTray;
+            _trayTipShown = s.TrayTipShown;
+            _autoShow = s.AutoShow;
             _customPath = s.CustomScrcpyPath ?? "";
             _autoCheck = s.AutoCheckUpdates;
             _lastUpdateCheck = s.LastUpdateCheck.Kind == DateTimeKind.Local ? s.LastUpdateCheck.ToUniversalTime() : s.LastUpdateCheck;
             _pinned.AddRange(s.Pinned.Where(f => Options.All.Any(o => o.Flag == f)).Distinct());
+            _pinnedApps.AddRange(s.PinnedApps.Where(a => !string.IsNullOrEmpty(a.Package)).DistinctBy(a => a.Package));
             _serial = s.Serial ?? "";
             _wifiAddress = s.WifiAddress ?? "";
             if (s.Lang is "ar" or "en") _lang = s.Lang;
             if (s.Theme is "light" or "dark" or "system") _theme = s.Theme;
             foreach (var (k, v) in s.Opts) _s[k] = v;
+            _phoneKey = s.PhoneKey ?? "";
+            foreach (var (k, v) in s.PhoneOpts ?? new()) _phoneOpts[k] = new(v);
         }
         catch { /* a broken settings file just means starting from defaults */ }
     }
@@ -472,7 +506,9 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, Opts = new(_s) };
+            // Every save also files the current options under the phone they belong to.
+            if (_phoneKey.Length > 0) _phoneOpts[_phoneKey] = new(_s);
+            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, StartWithWindows = _startWithWindows, CloseToTray = _closeToTray, TrayTipShown = _trayTipShown, AutoShow = _autoShow, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), PinnedApps = new(_pinnedApps), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, Opts = new(_s), PhoneKey = _phoneKey.Length > 0 ? _phoneKey : null, PhoneOpts = _phoneOpts.ToDictionary(e => e.Key, e => new Dictionary<string, string>(e.Value)) };
             Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
             File.WriteAllText(StateFile, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -494,7 +530,7 @@ public sealed partial class MainWindow : Window
         };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
         _s.Clear();
-        SaveState();
+        SaveState(); // also empties this phone's saved copy; other phones keep theirs
         ShowPage(_page);
     }
 
@@ -505,7 +541,11 @@ public sealed partial class MainWindow : Window
         var p = PagePanel(T("home.title"), T("home.sub"));
         _homePanel = p;
         p.Children.Add(_devCard = DeviceCard());
-        if ((_devices.FirstOrDefault(d => d.Serial == _serial) ?? _devices.FirstOrDefault())?.Status == "device") p.Children.Add(ToolsCard());
+        if ((_devices.FirstOrDefault(d => d.Serial == _serial) ?? _devices.FirstOrDefault())?.Status == "device")
+        {
+            p.Children.Add(ToolsCard());
+            if (_pinnedApps.Count > 0) p.Children.Add(PinnedAppsSection());
+        }
 
         // What do you want to do?
         p.Children.Add(Section(T("home.what")));
@@ -655,6 +695,7 @@ public sealed partial class MainWindow : Window
             {
                 if (pick.SelectedIndex < 0) return;
                 _serial = _devices[pick.SelectedIndex].Serial;
+                ApplyPhoneKey();
                 SaveState();
                 UpdateRunState();
                 ShowPage("home");
@@ -663,8 +704,10 @@ public sealed partial class MainWindow : Window
             right.Children.Add(pick);
         }
         right.Children.Add(refresh);
-        return Card("", DeviceLabel(current), DeviceStatusText(current), right);
-    }
+        // Android version, battery and storage on a second line once they have been read (see MainWindow.PhoneInfo.cs).
+        var info = current.Status == "device" ? PhoneInfoText(current.Serial) : "";
+        var desc = info.Length > 0 ? DeviceStatusText(current) + "\n" + info : DeviceStatusText(current);
+        return Card("", DeviceLabel(current), desc, right);    }
 
     static string DeviceStatusText(DeviceItem d) => d.Status switch
     {
@@ -926,6 +969,16 @@ public sealed partial class MainWindow : Window
     {
         var p = PagePanel(T("set.title"), null);
 
+        p.Children.Add(Section(T("set.startup.sec")));
+        ToggleSwitch startSw = null!;
+        startSw = Toggle(_startWithWindows, v => { if (!_startToggleSync) _ = SetStartWithWindowsAsync(v, startSw); });
+        p.Children.Add(Card("", T("set.startup"), T("set.startup.d"), startSw));
+        // The real system state wins over what was saved (the user can also change it in Windows Settings).
+        _ = SyncStartWithWindowsAsync(startSw);
+        p.Children.Add(Card("", T("set.tray"), T("set.tray.d"), Toggle(_closeToTray, v => { _closeToTray = v; SaveState(); })));
+        p.Children.Add(Card("", T("set.autoshow"), T("set.autoshow.d"), Toggle(_autoShow, v => { _autoShow = v; SaveState(); UpdateAutoShowPolling(); })));
+        p.Children.Add(Section(T("set.general")));
+
         var lang = new ComboBox { MinWidth = 180 };
         lang.Items.Add("العربية");
         lang.Items.Add("English");
@@ -1042,7 +1095,8 @@ public sealed partial class MainWindow : Window
         return "adb";
     }
 
-    async Task RefreshDevicesAsync(bool quiet = false)
+    /// <param name="onlyIfChanged">Background polling: leave the page and status alone when the list is the same.</param>
+    async Task RefreshDevicesAsync(bool quiet = false, bool onlyIfChanged = false)
     {
         var found = new List<DeviceItem>();
         try
@@ -1070,10 +1124,15 @@ public sealed partial class MainWindow : Window
             Log("[adb] " + ex.Message);
         }
 
+        bool same = onlyIfChanged && found.SequenceEqual(_devices);
         _devices = found;
         if (found.Count > 0 && found.All(d => d.Serial != _serial)) _serial = found[0].Serial;
+        AutoShowCheck();
+        bool swapped = ApplyPhoneKey();
+        _ = RefreshPhoneInfoAsync();
+        if (same && !swapped) return;
         UpdateStatus();
-        if (_page == "home") ShowPage("home");
+        if (_page == "home" || (swapped && _page == "all")) ShowPage(_page);
         else if (_page == "setup") UpdateSetupStatus();
     }
 
@@ -1099,6 +1158,7 @@ public sealed partial class MainWindow : Window
         int others = OtherRunningCount();
         if (others > 0) text += T(selRunning ? "status.more" : "status.others").Replace("{0}", others.ToString());
         _statusText.Text = text;
+        UpdateTrayTip(text);
     }
 
     string? ScrcpyExe()
@@ -1121,6 +1181,7 @@ public sealed partial class MainWindow : Window
             _startBtn.IsEnabled = false;
             await RefreshDevicesAsync();
             _startBtn.IsEnabled = true;
+            if (IsSelectedRunning) return; // the refresh may have auto-started it
             if (SelectedDevice?.Status != "device")
             {
                 bool waiting = SelectedDevice?.Status == "unauthorized";
@@ -1145,7 +1206,7 @@ public sealed partial class MainWindow : Window
         Launch(exe, args, track: false, null);
     }
 
-    void Launch(string exe, List<string> args, bool track, string? recordPath, string key = "", string serial = "")
+    void Launch(string exe, List<string> args, bool track, string? recordPath, string key = "", string serial = "", bool isApp = false)
     {
         try
         {
@@ -1191,7 +1252,7 @@ public sealed partial class MainWindow : Window
             p.BeginErrorReadLine();
             if (track)
             {
-                _sessions.Add(new Session(key, serial, p));
+                _sessions.Add(new Session(key, serial, p, isApp));
                 UpdateRunState();
                 RefreshDeviceCard();
             }
@@ -1206,7 +1267,8 @@ public sealed partial class MainWindow : Window
     async Task StopAsync()
     {
         var serial = SelectedSerial;
-        foreach (var p in _sessions.Where(s => s.Serial == serial).Select(s => s.Proc).ToList())
+        // App windows are closed by their own window, not by the Stop button.
+        foreach (var p in _sessions.Where(s => s.Serial == serial && !s.IsApp).Select(s => s.Proc).ToList())
         {
             _stopping.Add(p);
             // Closing the window lets scrcpy restore the phone's settings; kill only if that does not work.

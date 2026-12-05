@@ -12,26 +12,27 @@ public sealed partial class MainWindow
 {
     // =====================================================================  adb helpers
 
-    ProcessStartInfo AdbStartInfo(IEnumerable<string> args, bool forDevice, bool utf8)
+    ProcessStartInfo AdbStartInfo(IEnumerable<string> args, bool forDevice, bool utf8, string? serial = null)
     {
         var psi = new ProcessStartInfo(AdbPath())
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
         };
         if (utf8) { psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; }
-        if (forDevice && _serial.Length > 0) { psi.ArgumentList.Add("-s"); psi.ArgumentList.Add(_serial); }
+        var target = serial ?? _serial;
+        if (forDevice && target.Length > 0) { psi.ArgumentList.Add("-s"); psi.ArgumentList.Add(target); }
         foreach (var a in args) psi.ArgumentList.Add(a);
         return psi;
     }
 
-    /// <summary>Runs adb and returns its exit code with stdout and stderr together. Never throws.</summary>
-    async Task<(int Code, string Output)> RunAdbAsync(IEnumerable<string> args, bool forDevice = true)
+    /// <summary>Runs adb and returns its exit code with stdout and stderr together. Never throws. quiet = leave the log alone (background polls); serial = a phone other than the selected one.</summary>
+    async Task<(int Code, string Output)> RunAdbAsync(IEnumerable<string> args, bool forDevice = true, bool quiet = false, string? serial = null)
     {
         var list = args.ToList();
         try
         {
-            var psi = AdbStartInfo(list, forDevice, utf8: true);
-            Log("> adb " + string.Join(" ", psi.ArgumentList.Select(Quote)));
+            var psi = AdbStartInfo(list, forDevice, utf8: true, serial);
+            if (!quiet) Log("> adb " + string.Join(" ", psi.ArgumentList.Select(Quote)));
             var sb = new StringBuilder();
             using var p = new Process { StartInfo = psi };
             void OnLine(string? line)
@@ -49,12 +50,12 @@ public sealed partial class MainWindow
             lock (sb) output = sb.ToString().TrimEnd();
             // Device polls would flood the log every 2 s.
             bool poll = list.Count > 0 && list[0] == "devices";
-            if (output.Length > 0 && (p.ExitCode != 0 || !poll)) Log(output);
+            if (!quiet && output.Length > 0 && (p.ExitCode != 0 || !poll)) Log(output);
             return (p.ExitCode, output);
         }
         catch (Exception ex)
         {
-            Log("[adb] " + ex.Message);
+            if (!quiet) Log("[adb] " + ex.Message);
             return (-1, ex.Message);
         }
     }

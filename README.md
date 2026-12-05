@@ -19,7 +19,12 @@ Twindro is a free Windows desktop app that shows your Android phone's screen on 
 - Phone tools: take a screenshot, send files to the phone, install an app (APK) and open the recordings folder.
 - Ready-made setups: show to others, record a tutorial, games, use the phone from here, and watch only. One click sets the right options.
 - A keyboard shortcuts page listing every shortcut you can use in the phone window.
-- Several phones at once: each phone gets its own window, and Start/Stop follows the phone you pick.
+- Several phones at once: each phone gets its own window, and Start/Stop follows the phone you pick. Each phone keeps its own options.
+- **Phone apps**: open any app of the phone in its own window (Android 11 or later), and pin favourite apps to the Home page.
+- **Phone files**: browse the phone's storage, copy files to the computer, send files to the phone, or delete them.
+- The phone card shows the Android version, battery level and free storage.
+- Start with Windows and keep running in the notification area, with quick actions on its icon; optionally show the phone screen as soon as a phone is connected.
+- The "Games" setup turns on game controller support, so a controller plugged into the computer works on the phone.
 - A "Command & log" page that shows the exact scrcpy command Twindro runs, and can ask the phone for displays, cameras, camera sizes, encoders and installed apps.
 - English and Arabic interface, light, dark or "same as Windows" appearance.
 - About page with the bundled component licences and a built-in updater that checks GitHub Releases.
@@ -120,7 +125,12 @@ Developer: Ahmed Essam Elhabiby.
 - أدوات الهاتف: لقطة شاشة، وإرسال ملفات إلى الهاتف، وتثبيت تطبيق (APK)، وفتح مجلد التسجيلات.
 - إعدادات جاهزة: العرض للآخرين، وتسجيل شرح، والألعاب، واستخدام الهاتف من هنا، والمشاهدة فقط. نقرة واحدة تضبط الخيارات المناسبة.
 - صفحة اختصارات لوحة المفاتيح التي يمكنك استخدامها في نافذة الهاتف.
-- أكثر من هاتف في الوقت نفسه: لكل هاتف نافذة خاصة، وزر «ابدأ / إيقاف» يتبع الهاتف المختار.
+- أكثر من هاتف في الوقت نفسه: لكل هاتف نافذة خاصة، وزر «ابدأ / إيقاف» يتبع الهاتف المختار. ويحتفظ كل هاتف بخياراته الخاصة.
+- **تطبيقات الهاتف**: افتح أي تطبيق من الهاتف في نافذة خاصة به (Android 11 أو أحدث)، وثبّت تطبيقاتك المفضلة في الصفحة الرئيسية.
+- **ملفات الهاتف**: تصفّح ذاكرة الهاتف، وانسخ الملفات إلى الكمبيوتر، وأرسل ملفات إلى الهاتف، أو احذفها.
+- بطاقة الهاتف تعرض إصدار Android ومستوى البطارية والمساحة المتاحة.
+- التشغيل مع ويندوز والبقاء في منطقة الإشعارات مع أوامر سريعة من أيقونته، ويمكن عرض شاشة الهاتف فور توصيله.
+- إعداد «الألعاب» يفعّل دعم يد التحكم، فتعمل يد التحكم الموصّلة بالكمبيوتر على الهاتف.
 - صفحة «الأمر والسجل» تعرض الأمر الذي ينفّذه التطبيق بالضبط.
 - صفحة «حول» تعرض تراخيص المكوّنات المضمَّنة، ومعها أداة تحديث تفحص إصدارات GitHub.
 - يتضمن التطبيق scrcpy الإصدار 5.0.1، فلا تحتاج إلى تثبيت أي شيء آخر.

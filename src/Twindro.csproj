@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Company>Ahmed Essam Elhabiby</Company>
     <Authors>Ahmed Essam Elhabiby</Authors>
     <Copyright>Copyright © 2026 Ahmed Essam Elhabiby</Copyright>
@@ -23,6 +23,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Program.cs has its own Main: it must hand a second launch over to the copy that is already running. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

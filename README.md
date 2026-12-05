@@ -14,7 +14,12 @@ Twindro is a free Windows desktop app that shows your Android phone's screen on 
 - **All options**: every scrcpy option, grouped by topic (connection, picture, sound, camera, virtual screen and apps, input, phone behaviour, window, recording, advanced), with search.
 - Pin any option to the Home page with one click, so the options you use most are always at hand.
 - Record a video of the phone; the file is saved in your Videos folder.
-- Connect over Wi-Fi without a cable (plug in once, press Start, then unplug).
+- Connect over Wi-Fi without a cable: pair with a code on Android 11 or later (no cable needed at all), or plug in once, press Start, then unplug. Twindro remembers the phone for one-click reconnect.
+- A "How to connect" guide that opens on first run, shows step by step how to turn on USB debugging, and updates by itself when the phone is found.
+- Phone tools: take a screenshot, send files to the phone, install an app (APK) and open the recordings folder.
+- Ready-made setups: show to others, record a tutorial, games, use the phone from here, and watch only. One click sets the right options.
+- A keyboard shortcuts page listing every shortcut you can use in the phone window.
+- Several phones at once: each phone gets its own window, and Start/Stop follows the phone you pick.
 - A "Command & log" page that shows the exact scrcpy command Twindro runs, and can ask the phone for displays, cameras, camera sizes, encoders and installed apps.
 - English and Arabic interface, light, dark or "same as Windows" appearance.
 - About page with the bundled component licences and a built-in updater that checks GitHub Releases.
@@ -110,7 +115,12 @@ Developer: Ahmed Essam Elhabiby.
 - صفحة «كل الخيارات» تضم كل خيارات scrcpy مرتّبة حسب الموضوع مع خانة بحث.
 - يمكنك تثبيت أي خيار في الصفحة الرئيسية بنقرة واحدة.
 - تسجيل فيديو للهاتف، ويُحفظ الملف في مجلد Videos.
-- الاتصال بدون كابل عبر Wi‑Fi.
+- الاتصال بدون كابل عبر Wi‑Fi: بالإقران بكود في Android 11 أو أحدث دون أي كابل، أو بتوصيل الكابل مرة واحدة ثم فصله. ويتذكّر التطبيق الهاتف لإعادة الاتصال بنقرة واحدة.
+- دليل «طريقة التوصيل» يظهر عند أول تشغيل، ويشرح خطوة بخطوة تفعيل «USB debugging»، ويتحدّث تلقائيًا عند العثور على الهاتف.
+- أدوات الهاتف: لقطة شاشة، وإرسال ملفات إلى الهاتف، وتثبيت تطبيق (APK)، وفتح مجلد التسجيلات.
+- إعدادات جاهزة: العرض للآخرين، وتسجيل شرح، والألعاب، واستخدام الهاتف من هنا، والمشاهدة فقط. نقرة واحدة تضبط الخيارات المناسبة.
+- صفحة اختصارات لوحة المفاتيح التي يمكنك استخدامها في نافذة الهاتف.
+- أكثر من هاتف في الوقت نفسه: لكل هاتف نافذة خاصة، وزر «ابدأ / إيقاف» يتبع الهاتف المختار.
 - صفحة «الأمر والسجل» تعرض الأمر الذي ينفّذه التطبيق بالضبط.
 - صفحة «حول» تعرض تراخيص المكوّنات المضمَّنة، ومعها أداة تحديث تفحص إصدارات GitHub.
 - يتضمن التطبيق scrcpy الإصدار 5.0.1، فلا تحتاج إلى تثبيت أي شيء آخر.

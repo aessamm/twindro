@@ -1,32 +1,57 @@
-﻿using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage.Pickers;
 using static Twindro.L;
 
 namespace Twindro;
 
-// "Phone files": browse the phone's storage, copy files to the computer, send files to the phone, delete.
+// "Phone files": a file manager for the phone's storage. This file: shared data, parsing and the page itself
+// (layout, loading, searching, selection, keys). MainWindow.FilesOps.cs: everything that changes files.
+// MainWindow.FilesView.cs: rows, tiles, icons, thumbnails, menus, the places pane and the details pane.
 public sealed partial class MainWindow
 {
-    sealed record FileEntry(string Name, string Full, bool IsDir, long Size, DateTime Date);
+    sealed record FileEntry(string Name, string Full, bool IsDir, long Size, DateTime Date)
+    {
+        /// <summary>The folder this entry is in.</summary>
+        public string Dir { get { var i = Full.LastIndexOf('/'); return i <= 0 ? "/" : Full[..i]; } }
+    }
+
+    /// <summary>An SD card or USB drive: Path is /storage/&lt;id&gt;.</summary>
+    sealed record Volume(string Path, string Label);
+
+    sealed record Space(long Free, long Total);
 
     const string PhoneRoot = "/sdcard";
+    const string ClipFormat = "Twindro.PhoneFiles";
 
     // Kept for the app run, so coming back to the page shows the folder the user left.
     string _filesPath = PhoneRoot;
 
-    // Non-null while a copy / send / delete / open job runs; it is the text shown next to the busy ring.
-    // A field (not page state) so that two transfers can never overlap, even if the page is rebuilt meanwhile.
-    string? _filesBusyText;
-
     // Bumped each time the page is built, so a job that finishes after the user left the page does not touch stale controls.
     int _filesGen;
+
+    // SD cards and free space, read when the page opens and on Refresh.
+    List<Volume> _filesVolumes = new();
+    readonly Dictionary<string, Space> _filesSpace = new();
+
+    // Remembered in state.json.
+    string _filesSort = "name";
+    bool _filesSortDesc;
+    string _filesView = "details";
+    bool? _filesPane;   // null = automatic: shown when the window is wide enough
+    bool _filesHidden;
+
+    // What this app last put on the clipboard (to fade cut items). The clipboard itself is the truth.
+    string _clipSerial = "";
+    string _clipOp = "";
+    HashSet<string> _clipPaths = new();
 
     // =====================================================================  parsing
 
@@ -36,7 +61,8 @@ public sealed partial class MainWindow
         @"^([-dlcbps])\S*\s+\d+\s+\S+\s+\S+\s+(?:\d+,\s*)?(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}) (.+)$",
         RegexOptions.Compiled);
 
-    static List<FileEntry> ParseListing(string output, string dir)
+    /// <summary>Parses `ls -la` output. fullPaths: the names are whole paths (output of find ... ls -lad).</summary>
+    static List<FileEntry> ParseListing(string output, string dir, bool fullPaths = false)
     {
         var list = new List<FileEntry>();
         var prefix = dir.TrimEnd('/') + "/";
@@ -51,43 +77,56 @@ public sealed partial class MainWindow
                 var arrow = name.IndexOf(" -> ", StringComparison.Ordinal);
                 if (arrow > 0) name = name[..arrow];
             }
-            if (name == "." || name == "..") continue;
+            string full, leaf;
+            if (fullPaths)
+            {
+                full = name;
+                while (full.Contains("//", StringComparison.Ordinal)) full = full.Replace("//", "/");
+                leaf = full[(full.LastIndexOf('/') + 1)..];
+            }
+            else
+            {
+                if (name == "." || name == "..") continue;
+                leaf = name;
+                full = prefix + name;
+            }
+            if (leaf.Length == 0) continue;
             long.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var size);
             DateTime.TryParseExact(m.Groups[3].Value + " " + m.Groups[4].Value, "yyyy-MM-dd HH:mm",
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var date);
             // A symlink is shown as a folder: the links people meet (/sdcard itself, storage shortcuts) all lead to folders.
-            list.Add(new FileEntry(name, prefix + name, kind is 'd' or 'l', size, date));
+            list.Add(new FileEntry(leaf, full, kind is 'd' or 'l', size, date));
         }
-        return list.OrderBy(e => !e.IsDir).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return list;
     }
 
     /// <summary>Quotes text for the phone's shell: inside single quotes only ' needs care.</summary>
     static string ShQuote(string s) => "'" + s.Replace("'", "'\\''") + "'";
 
-    static List<(string Label, string Path)> Crumbs(string path)
-    {
-        var list = new List<(string, string)>();
-        string acc, rest;
-        if (path == PhoneRoot || path.StartsWith(PhoneRoot + "/", StringComparison.Ordinal))
-        {
-            list.Add((T("files.root"), PhoneRoot));
-            acc = PhoneRoot;
-            rest = path[PhoneRoot.Length..];
-        }
-        else { list.Add(("/", "/")); acc = ""; rest = path; }
-        foreach (var seg in rest.Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            acc += "/" + seg;
-            list.Add((seg, acc));
-        }
-        return list;
-    }
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int StrCmpLogicalW(string a, string b);
 
-    static string? ParentOf(string path)
+    /// <summary>Names the way Explorer orders them: IMG_2 before IMG_10, no regard to case.</summary>
+    static int NameCompare(string a, string b) => StrCmpLogicalW(a, b);
+
+    /// <summary>Folders first, then by the chosen column. The name breaks ties.</summary>
+    List<FileEntry> SortEntries(IEnumerable<FileEntry> src)
     {
-        if (path == PhoneRoot || path == "/") return null; // /sdcard is the top of what the page shows
-        var i = path.LastIndexOf('/');
-        return i <= 0 ? "/" : path[..i];
+        var list = src.ToList();
+        int dir = _filesSortDesc ? -1 : 1;
+        list.Sort((a, b) =>
+        {
+            if (a.IsDir != b.IsDir) return a.IsDir ? -1 : 1;
+            int c = _filesSort switch
+            {
+                "date" => a.Date.CompareTo(b.Date),
+                "size" => a.IsDir ? 0 : a.Size.CompareTo(b.Size),
+                "type" => string.Compare(TypeName(a), TypeName(b), StringComparison.CurrentCultureIgnoreCase),
+                _ => NameCompare(a.Name, b.Name),
+            } * dir;
+            return c != 0 ? c : NameCompare(a.Name, b.Name);
+        });
+        return list;
     }
 
     static string FormatSize(long bytes)
@@ -99,469 +138,605 @@ public sealed partial class MainWindow
         return i == 0 ? bytes + " B" : v.ToString(v >= 100 ? "0" : "0.#", CultureInfo.CurrentCulture) + " " + units[i];
     }
 
-    static readonly HashSet<string> ImageExt = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif" };
-    static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mkv", ".mov", ".avi", ".webm", ".3gp", ".m4v" };
-    static readonly HashSet<string> AudioExt = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".flac", ".amr" };
-    static readonly HashSet<string> ApkExt = new(StringComparer.OrdinalIgnoreCase) { ".apk", ".apks", ".xapk" };
-    static readonly HashSet<string> DocExt = new(StringComparer.OrdinalIgnoreCase) { ".pdf", ".txt", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf", ".csv", ".md" };
+    static string FormatDate(DateTime d) => d == default ? "" : d.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
-    // Files that Windows would run. A file taken from a phone must never start by itself.
-    static readonly HashSet<string> ProgramExt = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".scr", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse",
-        ".wsf", ".wsh", ".hta", ".lnk", ".url", ".cpl", ".jar", ".reg", ".pif", ".appx", ".msix", ".application", ".dll",
-    };
+    static string Leaf(string path) => path[(path.TrimEnd('/').LastIndexOf('/') + 1)..].TrimEnd('/');
 
-    static string FileGlyph(FileEntry f)
+    static string DirOf(string path)
     {
-        if (f.IsDir) return "";
-        var ext = System.IO.Path.GetExtension(f.Name);
-        if (ImageExt.Contains(ext)) return "";
-        if (VideoExt.Contains(ext)) return "";
-        if (AudioExt.Contains(ext)) return "";
-        if (ApkExt.Contains(ext)) return "";
-        if (DocExt.Contains(ext)) return "";
-        return "";
+        var i = path.TrimEnd('/').LastIndexOf('/');
+        return i <= 0 ? "/" : path[..i];
     }
 
-    static string SafeFileName(string name)
+    /// <summary>True when the path is a folder or file inside the phone's storage (not the storage root itself).</summary>
+    static bool IsInsideStorage(string p) =>
+        p.StartsWith(PhoneRoot + "/", StringComparison.Ordinal) || Regex.IsMatch(p, @"^/storage/[^/]+/.+");
+
+    /// <summary>The storage root a path belongs to: /sdcard, an SD card path, or "".</summary>
+    string RootOf(string path)
     {
-        foreach (var c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-        return name.Length == 0 ? "file" : name;
+        foreach (var v in _filesVolumes)
+            if (path == v.Path || path.StartsWith(v.Path + "/", StringComparison.Ordinal)) return v.Path;
+        if (path == PhoneRoot || path.StartsWith(PhoneRoot + "/", StringComparison.Ordinal)) return PhoneRoot;
+        return "";
     }
 
-    // Deleting is only offered inside the phone's storage, never for a top-level entry such as /sdcard itself.
-    static bool IsDeletable(FileEntry f) => f.Full.StartsWith(PhoneRoot + "/", StringComparison.Ordinal);
+    List<(string Label, string Path)> Crumbs(string path)
+    {
+        var list = new List<(string, string)>();
+        string acc, rest;
+        var root = RootOf(path);
+        if (root.Length > 0)
+        {
+            var label = root == PhoneRoot ? T("files.root") : _filesVolumes.First(v => v.Path == root).Label;
+            list.Add((label, root));
+            acc = root;
+            rest = path[root.Length..];
+        }
+        else { list.Add(("/", "/")); acc = ""; rest = path; }
+        foreach (var seg in rest.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            acc += "/" + seg;
+            list.Add((seg, acc));
+        }
+        return list;
+    }
+
+    string? ParentOf(string path)
+    {
+        if (path == PhoneRoot || path == "/" || _filesVolumes.Any(v => v.Path == path)) return null; // top of what the page shows
+        var i = path.LastIndexOf('/');
+        return i <= 0 ? "/" : path[..i];
+    }
 
     // =====================================================================  page
 
-    // One row: type icon, name, size, date. Filled in ContainerContentChanging.
-    const string FileRowXaml = @"
-<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
-  <Grid ColumnSpacing='12' Padding='0,6'>
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/><ColumnDefinition Width='Auto'/>
-    </Grid.ColumnDefinitions>
-    <FontIcon x:Name='Icon' FontSize='18' VerticalAlignment='Center'/>
-    <TextBlock x:Name='FileName' Grid.Column='1' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
-    <TextBlock x:Name='Size' Grid.Column='2' Width='80' VerticalAlignment='Center' TextAlignment='End' Style='{StaticResource Secondary}'/>
-    <TextBlock x:Name='Date' Grid.Column='3' Width='116' VerticalAlignment='Center' Style='{StaticResource Secondary}'/>
-  </Grid>
-</DataTemplate>";
-
     UIElement FilesPage()
     {
-        var p = PagePanel(T("files.title"), T("files.sub"));
         if (SelectedDevice?.Status != "device")
         {
             // Same empty state as the other pages: what is missing + one action.
+            var p = PagePanel(T("files.title"), null);
             var howto = new Button { Content = T("dev.howto") };
             howto.Click += (_, _) => Go("setup");
-            p.Children.Add(Card("", T("files.none"), T("files.none.d"), howto));
+            p.Children.Add(Card("", T("files.none"), T("files.none.d"), howto));
             return p;
         }
+        return new FilesCtl(this, SelectedDevice.Serial, ++_filesGen).Build();
+    }
 
-        int gen = ++_filesGen;
-        string current = _filesPath;
-        List<FileEntry> entries = new();
-        bool loading = false, failed = false, picking = false, narrow = false;
-        int loadId = 0;
+    /// <summary>One built page: its controls and the state of the folder being shown. Dropped when the user leaves the page.</summary>
+    sealed partial class FilesCtl
+    {
+        readonly MainWindow w;
+        readonly string serial;
+        readonly int gen;
+
+        // ---- what is shown
+        string current;
+        List<FileEntry> folder = new();     // the folder's own entries
+        List<FileEntry>? found;             // results of a search in all sub-folders; null = showing the folder
+        string foundFor = "";
+        string query = "";                  // text in the search box
+        List<FileEntry> shown = new();      // after hidden-file filter, text filter and sorting
+        bool loading, failed, ringOn, searching, suppressSel, dialogOpen, ready;
+        string failReason = "";
+        int loadId, searchId;
+        CancellationTokenSource? loadCts, searchCts;
+        readonly List<string> back = new(), fwd = new();
         List<(string Label, string Path)> crumbs = new();
 
-        bool Alive() => gen == _filesGen && _page == "files";
+        // ---- controls
+        Grid page = null!, body = null!, content = null!;
+        CommandBar cmd = null!;
+        AppBarButton btnNew = null!, btnCut = null!, btnCopy = null!, btnPaste = null!, btnRename = null!, btnDelete = null!, btnPull = null!, btnSend = null!, btnSort = null!, btnView = null!;
+        AppBarToggleButton btnSelect = null!, btnPane = null!, btnHidden = null!;
+        Button btnBack = null!, btnFwd = null!, btnUp = null!, btnRefresh = null!;
+        DropDownButton btnPlaces = null!;
+        BreadcrumbBar bar = null!;
+        AutoSuggestBox search = null!;
+        Border navBox = null!, detailsBox = null!, listCard = null!;
+        ListView list = null!;
+        GridView tiles = null!;
+        Grid header = null!;
+        ProgressRing ring = null!;
+        StackPanel stateBox = null!;
+        FontIcon stateIcon = null!;
+        TextBlock stateTitle = null!, stateText = null!;
+        Button stateBtn = null!;
+        bool showDate = true, showType = true, showSize = true;
 
-        // ---- path bar
-        var bar = new BreadcrumbBar { FlowDirection = FlowDirection.LeftToRight, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(bar, T("files.bar"));
-        var up = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
-        var refresh = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
-        foreach (var (b, label) in new[] { (up, T("files.up")), (refresh, T("files.refresh")) })
+        bool IsLive => gen == w._filesGen && w._page == "files";
+        bool Icons => w._filesView == "icons";
+        ListViewBase Cur => Icons ? tiles : list;
+        // Win32 key state: InputKeyboardSource.GetKeyStateForCurrentThread does not report modifiers reliably in WinUI 3 desktop apps.
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetKeyState(int vk);
+        static bool IsCtrl => GetKeyState(0x11) < 0;
+        static bool IsShift => GetKeyState(0x10) < 0;
+        static bool IsAlt => GetKeyState(0x12) < 0;
+
+        public FilesCtl(MainWindow w, string serial, int gen)
         {
-            AutomationProperties.SetName(b, label);
-            ToolTipService.SetToolTip(b, label);
-        }
-        var pathRow = new Grid { ColumnSpacing = 8 };
-        pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        pathRow.Children.Add(bar);
-        Grid.SetColumn(up, 1);
-        Grid.SetColumn(refresh, 2);
-        pathRow.Children.Add(up);
-        pathRow.Children.Add(refresh);
-
-        // ---- quick places
-        var places = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
-        var placeTargets = new List<(Button Button, Func<Task<string>> Target)>(); // wired once LoadAsync exists
-        void AddPlace(string glyph, string label, Func<Task<string>> target)
-        {
-            var b = IconButton(glyph, label);
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = HorizontalAlignment.Left;
-            places.Children.Add(b);
-            placeTargets.Add((b, target));
-        }
-        AddPlace("", T("files.root"), () => Task.FromResult(PhoneRoot));
-        AddPlace("", T("files.camera"), () => Task.FromResult("/sdcard/DCIM/Camera"));
-        AddPlace("", T("files.screens"), ResolveScreenshotsAsync);
-        AddPlace("", T("files.downloads"), () => Task.FromResult("/sdcard/Download"));
-        AddPlace("", T("files.docs"), () => Task.FromResult("/sdcard/Documents"));
-        AddPlace("", T("files.whatsapp"), () => Task.FromResult("/sdcard/Android/media/com.whatsapp/WhatsApp/Media"));
-        MakeResponsiveGrid(places, w => w >= 480 ? 3 : 2);
-
-        // ---- command bar
-        var copyBtn = IconButton("", T("files.copy"));
-        var sendBtn = IconButton("", T("files.send"));
-        var delBtn = IconButton("", T("files.delete"));
-        var commands = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
-        foreach (var b in new[] { copyBtn, sendBtn, delBtn })
-        {
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = HorizontalAlignment.Center;
-            commands.Children.Add(b);
-        }
-        MakeResponsiveGrid(commands, w => w >= 480 ? 3 : 1);
-        var count = Tx("", "Secondary");
-        count.HorizontalAlignment = HorizontalAlignment.Right; // mirrored in RTL: always the end of the line
-        var commandBody = new StackPanel { Spacing = 8 };
-        commandBody.Children.Add(commands);
-        commandBody.Children.Add(count);
-
-        // ---- states
-        var working = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
-        working.Children.Add(new ProgressRing { IsActive = true, Width = 24, Height = 24 });
-        var workText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
-        working.Children.Add(workText);
-        var msg = Tx("", "Secondary");
-        msg.Margin = new Thickness(2, 12, 0, 0);
-
-        // ---- list
-        var list = new ListView
-        {
-            SelectionMode = ListViewSelectionMode.Extended,
-            ItemTemplate = (DataTemplate)XamlReader.Load(FileRowXaml),
-        };
-        AutomationProperties.SetName(list, T("files.title"));
-        var listCard = new Border { Style = St("Card"), Child = list, Padding = new Thickness(8, 4, 8, 4) };
-
-        // The page is inside a ScrollViewer, so the list needs a height limit or it would not virtualise.
-        void FitList(object? s, SizeChangedEventArgs? e) => list.MaxHeight = Math.Max(240, _host.ActualHeight - 440);
-        list.Loaded += (_, _) => { _host.SizeChanged += FitList; FitList(null, null); };
-        list.Unloaded += (_, _) => _host.SizeChanged -= FitList;
-
-        void ApplyNarrow(FrameworkElement root)
-        {
-            var v = narrow ? Visibility.Collapsed : Visibility.Visible;
-            ((FrameworkElement)root.FindName("Size")).Visibility = v;
-            ((FrameworkElement)root.FindName("Date")).Visibility = v;
+            this.w = w;
+            this.serial = serial;
+            this.gen = gen;
+            current = w._filesPath;
         }
 
-        // Too narrow for four columns: drop size and date, keep icon and name.
-        list.SizeChanged += (_, e) =>
+        List<FileEntry> Selected() => Cur.SelectedItems.OfType<FileEntry>().ToList();
+
+        HashSet<string> SelectedPaths() => Selected().Select(f => f.Full).ToHashSet();
+
+        // =====================================================================  build
+
+        public UIElement Build()
         {
-            bool n = e.NewSize.Width < 560;
-            if (n == narrow) return;
-            narrow = n;
-            if (list.ItemsPanelRoot == null) return;
-            foreach (var c in list.ItemsPanelRoot.Children)
-                if (c is ListViewItem { ContentTemplateRoot: FrameworkElement r }) ApplyNarrow(r);
-        };
+            page = new Grid { Tag = "fill", Padding = new Thickness(24, 16, 24, 8), RowSpacing = 8 };
+            for (int i = 0; i < 6; i++)
+                page.RowDefinitions.Add(new RowDefinition { Height = i == 3 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            void Place(UIElement e, int row) { Grid.SetRow((FrameworkElement)e, row); page.Children.Add(e); }
 
-        list.ContainerContentChanging += (_, a) =>
-        {
-            if (a.InRecycleQueue || a.Item is not FileEntry f) return;
-            var root = (FrameworkElement)a.ItemContainer.ContentTemplateRoot;
-            ((FontIcon)root.FindName("Icon")).Glyph = FileGlyph(f);
-            ((TextBlock)root.FindName("FileName")).Text = f.Name;
-            ((TextBlock)root.FindName("Size")).Text = f.IsDir ? "" : FormatSize(f.Size);
-            ((TextBlock)root.FindName("Date")).Text = f.Date == default ? "" : f.Date.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            AutomationProperties.SetName(a.ItemContainer, f.Name); // otherwise screen readers hear the record's ToString()
-            ApplyNarrow(root);
-        };
+            Place(Tx(T("files.title"), "TitleTextBlockStyle"), 0);
+            BuildCommandBar();
+            Place(cmd, 1);
+            Place(BuildAddressRow(), 2);
+            BuildBody();
+            Place(body, 3);
+            Place(BuildStrip(), 4);
+            Place(BuildStatus(), 5);
 
-        List<FileEntry> Selected() => list.SelectedItems.OfType<FileEntry>().ToList();
+            WireKeys();
+            WireDrop();
+            page.SizeChanged += (_, e) => ApplyWidth(e.NewSize.Width);
+            w.FilesJobChanged += OnJobChanged;
+            try { Clipboard.ContentChanged += OnClipboardChanged; } catch { /* Paste is then only refreshed when the page gets focus */ }
+            page.Unloaded += (_, _) =>
+            {
+                w.FilesJobChanged -= OnJobChanged;
+                try { Clipboard.ContentChanged -= OnClipboardChanged; } catch { }
+                loadCts?.Cancel();
+                searchCts?.Cancel();
+                detailsCts?.Cancel();
+            };
+            page.GotFocus += (_, _) => UpdateCommands(); // the clipboard may have changed in another program
 
-        // ---- rendering
-        void UpdateCommands()
-        {
-            var sel = Selected();
-            bool idle = _filesBusyText == null && !picking;
-            copyBtn.IsEnabled = idle && sel.Count > 0;
-            sendBtn.IsEnabled = idle && !loading && !failed;
-            delBtn.IsEnabled = idle && sel.Count > 0 && sel.All(IsDeletable);
-            count.Text = sel.Count > 0 ? T("files.selected").Replace("{0}", sel.Count.ToString()) : "";
-            count.Visibility = sel.Count > 0 ? Visibility.Visible : Visibility.Collapsed; // no empty line under the buttons
-        }
-
-        void Render()
-        {
-            crumbs = Crumbs(current);
-            bar.ItemsSource = crumbs.Select(c => c.Label).ToList();
-            up.IsEnabled = ParentOf(current) != null;
-
-            working.Visibility = loading || _filesBusyText != null ? Visibility.Visible : Visibility.Collapsed;
-            workText.Text = _filesBusyText ?? T("files.loading");
-            bool showList = !loading && !failed && entries.Count > 0;
-            listCard.Visibility = showList ? Visibility.Visible : Visibility.Collapsed;
-            msg.Text = failed ? T("files.fail") : T("files.empty");
-            msg.Visibility = !loading && !showList ? Visibility.Visible : Visibility.Collapsed;
+            ApplyViewVisibility();
+            ApplyWidth(page.ActualWidth > 0 ? page.ActualWidth : 1000);
+            UpdateChrome();
             UpdateCommands();
+            OnJobChanged();
+            _ = w.TrimFilesCachesAsync();
+            _ = RefreshStorageAsync();
+            _ = LoadAsync(current, record: false);
+            return page;
         }
 
-        // ---- loading
-        async Task LoadAsync(string path)
+        void OnClipboardChanged(object? s, object e)
         {
+            // Another program copied something: ours is no longer waiting to be moved.
+            page.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!IsLive) return;
+                try
+                {
+                    if (!Clipboard.GetContent().Contains(ClipFormat)) { w._clipPaths = new(); w._clipOp = ""; RefreshOpacity(); }
+                }
+                catch { }
+                UpdateCommands();
+            });
+        }
+
+        // =====================================================================  layout
+
+        void ApplyWidth(double width)
+        {
+            bool navShow = width >= 760;
+            navBox.Visibility = navShow ? Visibility.Visible : Visibility.Collapsed;
+            btnPlaces.Visibility = navShow ? Visibility.Collapsed : Visibility.Visible;
+            bool pane = PaneVisible(width);
+            if (detailsBox.Visibility != (pane ? Visibility.Visible : Visibility.Collapsed))
+            {
+                detailsBox.Visibility = pane ? Visibility.Visible : Visibility.Collapsed;
+                if (pane) ScheduleDetails();
+            }
+            btnPane.IsChecked = pane;
+            body.ColumnDefinitions[0].Width = navShow ? GridLength.Auto : new GridLength(0);
+            body.ColumnDefinitions[2].Width = pane ? GridLength.Auto : new GridLength(0);
+            body.ColumnSpacing = 0;
+            navBox.Margin = new Thickness(0, 0, navShow ? 8 : 0, 0);
+            detailsBox.Margin = new Thickness(pane ? 8 : 0, 0, 0, 0);
+            search.Width = width < 640 ? 160 : 240;
+        }
+
+        bool PaneVisible(double width) => w._filesPane ?? width >= 1000;
+
+        void SetPane(bool on)
+        {
+            w._filesPane = on;
+            w.SaveState();
+            ApplyWidth(page.ActualWidth);
+        }
+
+        void ApplyColumns(double width)
+        {
+            bool type = width >= 700, date = width >= 540, size = width >= 380;
+            if (type == showType && date == showDate && size == showSize) return;
+            showType = type; showDate = date; showSize = size;
+            ApplyHeaderColumns();
+            if (list.ItemsPanelRoot != null)
+                foreach (var c in list.ItemsPanelRoot.Children)
+                    if (c is ListViewItem { ContentTemplateRoot: FrameworkElement r }) ApplyRowColumns(r);
+        }
+
+        // =====================================================================  loading
+
+        async Task LoadAsync(string path, bool record = true, IEnumerable<string>? select = null, bool keepSel = false)
+        {
+            loadCts?.Cancel();
+            loadCts = new CancellationTokenSource();
+            var ct = loadCts.Token;
             int my = ++loadId;
-            current = _filesPath = path;
+            var keep = select != null ? select.ToHashSet() : keepSel ? SelectedPaths() : new HashSet<string>();
+            bool newFolder = !ready || path != current;
+            if (record && path != current) { back.Add(current); fwd.Clear(); }
+            current = w._filesPath = path;
+            ready = true;
+            searchCts?.Cancel();
+            searching = false;
+            if (newFolder)
+            {
+                query = "";
+                search.Text = "";
+                found = null;
+                folder = new();
+                shown = new();
+                suppressSel = true;
+                list.ItemsSource = null;
+                tiles.ItemsSource = null;
+                suppressSel = false;
+            }
             loading = true;
             failed = false;
-            Render();
-            // The remote shell parses this string, so the folder is single-quoted inside it.
-            var (code, output) = await RunAdbAsync(new[] { "shell", "ls -la " + ShQuote(path.TrimEnd('/') + "/") });
-            if (my != loadId || gen != _filesGen) return; // the user moved on to another folder or page
+            ringOn = false;
+            UpdateChrome();
+            UpdateState();
+            UpdateStatus();
+            UpdateCommands();
+            _ = ShowRingLater(my);
+
+            var (ok, items, err) = await w.FilesListAsync(serial, path, ct);
+            if (my != loadId || !IsLive) return; // the user moved on to another folder or page
             loading = false;
-            if (code != 0)
+            ringOn = false;
+            if (!ok)
             {
                 failed = true;
-                entries = new();
-                list.ItemsSource = null;
-                Render();
-                if (Alive())
-                    ShowInfo(InfoBarSeverity.Error, T("files.fail"), T("files.fail.d"), T("msg.showlog"), () => Go("log"));
+                failReason = w.FilesReason(path, err);
+                folder = new();
+                found = null;
+                Rebuild();
                 return;
             }
-            entries = ParseListing(output, path);
-            list.ItemsSource = entries;
-            Render();
+            folder = items;
+            found = null;
+            Rebuild(keep);
+            // Keep keyboard focus on the page so shortcuts (Ctrl+V, Alt+Left…) still work after the old rows are gone.
+            if (newFolder && Cur.Items.Count > 0) Cur.Focus(FocusState.Programmatic);
+            else if (newFolder && stateBtn.Visibility == Visibility.Visible) stateBtn.Focus(FocusState.Programmatic);
         }
 
-        async Task<string> ResolveScreenshotsAsync()
+        /// <summary>The loading ring only appears when the folder takes longer than 300 ms.</summary>
+        async Task ShowRingLater(int my)
         {
-            // Phones keep screenshots in one of two places, depending on the maker.
-            const string first = "/sdcard/DCIM/Screenshots", second = "/sdcard/Pictures/Screenshots";
-            var (code, _) = await RunAdbAsync(new[] { "shell", "[ -d " + ShQuote(first) + " ]" });
-            return code == 0 ? first : second;
+            await Task.Delay(300);
+            if (my != loadId || !loading || !IsLive) return;
+            ringOn = true;
+            UpdateState();
         }
 
-        // ---- jobs
-        /// <summary>Runs one transfer at a time: shows the busy text, disables the command buttons, always clears the state.</summary>
-        async Task RunBusy(string text, Func<Task> job)
+        /// <summary>Reloads what is shown: the folder, or the search results when those are showing.</summary>
+        async Task RefreshAsync()
         {
-            if (_filesBusyText != null) return;
-            _filesBusyText = text;
-            Render();
-            try { await job(); }
-            catch (Exception ex)
+            _ = RefreshStorageAsync();
+            if (found != null) await SearchAsync(foundFor);
+            else await LoadAsync(current, record: false, keepSel: true);
+        }
+
+        /// <summary>After a job: refresh the folder if the page is still on it.</summary>
+        async Task AfterJobAsync(IEnumerable<string>? select = null)
+        {
+            if (!IsLive) return;
+            if (found != null) await SearchAsync(foundFor);
+            else await LoadAsync(current, record: false, select: select, keepSel: select == null);
+            _ = RefreshStorageAsync();
+        }
+
+        async Task RefreshStorageAsync()
+        {
+            await w.ReadStorageAsync(serial);
+            if (!IsLive) return;
+            FillNav();
+            UpdateChrome();
+            UpdateStatus();
+        }
+
+        async Task GoBackAsync()
+        {
+            if (back.Count == 0) return;
+            var p = back[^1];
+            back.RemoveAt(back.Count - 1);
+            fwd.Add(current);
+            await LoadAsync(p, record: false);
+        }
+
+        async Task GoForwardAsync()
+        {
+            if (fwd.Count == 0) return;
+            var p = fwd[^1];
+            fwd.RemoveAt(fwd.Count - 1);
+            back.Add(current);
+            await LoadAsync(p, record: false);
+        }
+
+        async Task SearchAsync(string text)
+        {
+            text = text.Trim();
+            searchCts?.Cancel();
+            if (text.Length == 0 || loading || failed) return;
+            searchCts = new CancellationTokenSource();
+            var ct = searchCts.Token;
+            int my = ++searchId;
+            searching = true;
+            UpdateStatus();
+            var items = await w.FilesFindAsync(serial, current, text, ct);
+            if (my != searchId || !IsLive || ct.IsCancellationRequested) return;
+            searching = false;
+            found = items;
+            foundFor = text;
+            Rebuild();
+        }
+
+        // =====================================================================  showing the entries
+
+        /// <summary>Applies the hidden-file filter, the search text and the sort to the entries, and shows them.</summary>
+        void Rebuild(IEnumerable<string>? select = null)
+        {
+            var keep = select != null ? select.ToHashSet() : SelectedPaths();
+            IEnumerable<FileEntry> src = found ?? folder;
+            if (!w._filesHidden) src = src.Where(e => !e.Name.StartsWith('.'));
+            var q = query.Trim();
+            if (q.Length > 0 && found == null) src = src.Where(e => e.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase));
+            shown = w.SortEntries(src);
+
+            suppressSel = true;
+            var target = Cur;
+            (Icons ? (ListViewBase)list : tiles).ItemsSource = null;
+            target.ItemsSource = shown;
+            if (keep.Count > 0)
             {
-                Log("[error] " + ex.Message);
-                ShowInfo(InfoBarSeverity.Error, T("files.fail"), ex.Message);
+                FileEntry? first = null;
+                foreach (var e in shown)
+                    if (keep.Contains(e.Full)) { target.SelectedItems.Add(e); first ??= e; }
+                if (first != null) target.ScrollIntoView(first);
             }
-            finally
-            {
-                _filesBusyText = null;
-                if (gen == _filesGen) Render();
-            }
-        }
+            suppressSel = false;
 
-        string N(int n) => n.ToString();
-
-        void ShowAdbError(string title, string output) =>
-            ShowInfo(InfoBarSeverity.Error, title, LastLine(output) is { Length: > 0 } last ? last : T("tools.unknown"), T("msg.showlog"), () => Go("log"));
-
-        async Task SendAsync(List<string> paths)
-        {
-            if (paths.Count == 0 || _filesBusyText != null || loading || failed) return;
-            var target = current;
-            await RunBusy(T("files.sending").Replace("{0}", N(paths.Count)), async () =>
-            {
-                foreach (var path in paths)
-                {
-                    var (code, output) = await RunAdbAsync(new[] { "push", path, target.TrimEnd('/') + "/" });
-                    if (code != 0)
-                    {
-                        ShowAdbError(T("tools.send.fail").Replace("{0}", System.IO.Path.GetFileName(path.TrimEnd('\\', '/'))), output);
-                        return;
-                    }
-                }
-                ShowInfo(InfoBarSeverity.Success, T("tools.sent"), T("files.sent.d").Replace("{0}", N(paths.Count)));
-            });
-            if (Alive() && current == target) await LoadAsync(current);
-        }
-
-        async Task SendPickedAsync()
-        {
-            if (picking || _filesBusyText != null) return;
-            picking = true;
+            UpdateHeaderGlyphs();
+            UpdateChrome();
+            UpdateState();
+            UpdateStatus();
             UpdateCommands();
-            IReadOnlyList<Windows.Storage.StorageFile>? files;
-            try { files = await NewOpenPicker("*").PickMultipleFilesAsync(); }
-            finally { picking = false; UpdateCommands(); }
-            if (files == null || files.Count == 0) return;
-            await SendAsync(files.Select(f => f.Path).ToList());
+            ScheduleDetails();
         }
 
-        async Task CopyAsync()
+        void SetSort(string column, bool? desc = null)
+        {
+            if (desc != null) w._filesSortDesc = desc.Value;
+            else if (w._filesSort == column) w._filesSortDesc = !w._filesSortDesc;
+            else w._filesSortDesc = false;
+            w._filesSort = column;
+            w.SaveState();
+            Rebuild();
+        }
+
+        void SetView(string view)
+        {
+            if (w._filesView == view) return;
+            var keep = SelectedPaths();
+            suppressSel = true;
+            list.ItemsSource = null;
+            tiles.ItemsSource = null;
+            suppressSel = false;
+            w._filesView = view;
+            w.SaveState();
+            ApplyViewVisibility();
+            Rebuild(keep);
+        }
+
+        void SetHidden(bool on)
+        {
+            w._filesHidden = on;
+            btnHidden.IsChecked = on;
+            w.SaveState();
+            Rebuild();
+        }
+
+        void SetCheckMode(bool on)
+        {
+            var mode = on ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
+            list.SelectionMode = mode;
+            tiles.SelectionMode = mode;
+            btnSelect.IsChecked = on;
+        }
+
+        void ApplyViewVisibility()
+        {
+            list.Visibility = header.Visibility = Icons ? Visibility.Collapsed : Visibility.Visible;
+            tiles.Visibility = Icons ? Visibility.Visible : Visibility.Collapsed;
+            UpdateState();
+        }
+
+        /// <summary>What replaces the list when there is nothing to list: ring, empty folder, no results, error.</summary>
+        void UpdateState()
+        {
+            bool hasItems = shown.Count > 0 && !failed;
+            ring.IsActive = ringOn && loading;
+            ring.Visibility = ring.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            bool showState = !loading && !hasItems;
+            stateBox.Visibility = showState ? Visibility.Visible : Visibility.Collapsed;
+            bool listVisible = !failed && (hasItems || loading);
+            list.Visibility = listVisible && !Icons ? Visibility.Visible : Visibility.Collapsed;
+            tiles.Visibility = listVisible && Icons ? Visibility.Visible : Visibility.Collapsed;
+            header.Visibility = listVisible && !Icons && hasItems ? Visibility.Visible : Visibility.Collapsed;
+            if (!showState) return;
+            bool filtered = found != null || query.Trim().Length > 0;
+            if (failed)
+            {
+                stateIcon.Glyph = "";
+                stateTitle.Text = T("files.fail");
+                stateText.Text = failReason;
+                stateBtn.Content = T("files.retry");
+                stateBtn.Tag = "retry";
+                stateBtn.Visibility = Visibility.Visible;
+            }
+            else if (filtered)
+            {
+                stateIcon.Glyph = "";
+                stateTitle.Text = T("files.search.none");
+                stateText.Text = "";
+                stateBtn.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                stateIcon.Glyph = "";
+                stateTitle.Text = T("files.empty");
+                stateText.Text = "";
+                stateBtn.Content = T("files.sendhere");
+                stateBtn.Tag = "send";
+                stateBtn.Visibility = w.IsWritableFolder(current) ? Visibility.Visible : Visibility.Collapsed;
+            }
+            stateText.Visibility = stateText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>Breadcrumb, back / forward / up, search hint, highlighted place.</summary>
+        void UpdateChrome()
+        {
+            crumbs = w.Crumbs(current);
+            var labels = crumbs.Select(c => c.Label).ToList();
+            if (found != null) labels.Add(T("files.search.results").Replace("{0}", foundFor));
+            bar.ItemsSource = labels;
+            btnUp.IsEnabled = w.ParentOf(current) != null;
+            btnBack.IsEnabled = back.Count > 0;
+            btnFwd.IsEnabled = fwd.Count > 0;
+            search.PlaceholderText = T("files.search").Replace("{0}", crumbs[^1].Label);
+            SyncNav();
+        }
+
+        void UpdateStatus()
         {
             var sel = Selected();
-            if (sel.Count == 0 || picking || _filesBusyText != null) return;
-            picking = true;
-            UpdateCommands();
-            Windows.Storage.StorageFolder? folder;
+            string text;
+            if (searching) text = T("files.searching");
+            else if (loading) text = "";
+            else
+            {
+                text = shown.Count == 1 ? T("files.count.one") : T("files.count").Replace("{0}", shown.Count.ToString());
+                if (sel.Count > 0)
+                {
+                    long bytes = sel.Where(f => !f.IsDir).Sum(f => f.Size);
+                    text += " · " + T("files.selected").Replace("{0}", sel.Count.ToString()) + (bytes > 0 ? " (" + FormatSize(bytes) + ")" : "");
+                }
+                if (found != null && shown.Count >= 500) text += " · " + T("files.search.cap");
+            }
+            statusLeft.Text = text;
+            statusClear.Visibility = sel.Count > 0 && !searching ? Visibility.Visible : Visibility.Collapsed;
+            var root = w.RootOf(current);
+            statusRight.Text = root.Length > 0 && w._filesSpace.TryGetValue(root, out var sp) && sp.Total > 0
+                ? FreeText(sp.Free, sp.Total) : "";
+        }
+
+        void UpdateCommands()
+        {
+            if (!ready) return;
+            var sel = Selected();
+            int n = sel.Count;
+            bool idle = !Busy;
+            bool here = !loading && !failed && found == null && w.IsWritableFolder(current);
+            bool changeable = n > 0 && sel.All(f => IsInsideStorage(f.Full));
+            btnNew.IsEnabled = idle && here;
+            btnCut.IsEnabled = idle && changeable;
+            btnCopy.IsEnabled = n > 0;
+            btnPaste.IsEnabled = idle && here && ClipboardHasContent();
+            btnRename.IsEnabled = idle && n == 1 && changeable;
+            btnDelete.IsEnabled = idle && changeable;
+            btnPull.IsEnabled = idle && n > 0;
+            btnSend.IsEnabled = idle && here;
+        }
+
+        static bool ClipboardHasContent()
+        {
             try
             {
-                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.Downloads };
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
-                picker.FileTypeFilter.Add("*");
-                folder = await picker.PickSingleFolderAsync();
+                var v = Clipboard.GetContent();
+                return v.Contains(ClipFormat) || v.Contains(StandardDataFormats.StorageItems);
             }
-            finally { picking = false; UpdateCommands(); }
-            if (folder == null) return;
-            var dest = folder.Path;
-            await RunBusy(T("files.copying").Replace("{0}", N(sel.Count)), async () =>
-            {
-                foreach (var item in sel)
-                {
-                    // Pulling a folder copies everything inside it.
-                    var (code, output) = await RunAdbAsync(new[] { "pull", item.Full, dest });
-                    if (code != 0)
-                    {
-                        ShowAdbError(T("files.copy.fail").Replace("{0}", item.Name), output);
-                        return;
-                    }
-                }
-                ShowInfo(InfoBarSeverity.Success, T("files.copied").Replace("{0}", N(sel.Count)), dest, T("msg.openfolder"), () => OpenFolder(dest));
-            });
+            catch { return false; }
         }
 
-        async Task DeleteAsync()
+        void OnSelectionChanged()
         {
-            var sel = Selected();
-            if (sel.Count == 0 || picking || _filesBusyText != null || !sel.All(IsDeletable)) return;
-
-            var body = new StackPanel { Spacing = 12 };
-            var names = string.Join("\n", sel.Take(5).Select(f => f.Name));
-            if (sel.Count > 5) names += "\n" + T("files.del.more").Replace("{0}", N(sel.Count - 5));
-            body.Children.Add(new TextBlock { Text = names, TextWrapping = TextWrapping.Wrap, Style = St("BodyStrongTextBlockStyle") });
-            body.Children.Add(new TextBlock { Text = T("files.del.warn"), TextWrapping = TextWrapping.Wrap });
-            var dlg = new ContentDialog
-            {
-                XamlRoot = Root.XamlRoot,
-                FlowDirection = Root.FlowDirection,
-                Title = T("files.del.title"),
-                Content = body,
-                PrimaryButtonText = T("files.delete"),
-                CloseButtonText = T("cancel"),
-                DefaultButton = ContentDialogButton.Close, // Enter must not delete
-            };
-            picking = true; // only one dialog at a time
+            if (suppressSel) return;
             UpdateCommands();
-            ContentDialogResult result;
-            try { result = await dlg.ShowAsync(); }
-            finally { picking = false; UpdateCommands(); }
-            if (result != ContentDialogResult.Primary) return;
+            UpdateStatus();
+            ScheduleDetails();
+        }
 
-            var target = current;
-            await RunBusy(T("files.deleting").Replace("{0}", N(sel.Count)), async () =>
+        // =====================================================================  keys
+
+        void WireKeys()
+        {
+            // handledEventsToo: the list marks Ctrl+key presses as handled (type-ahead), so a plain KeyDown never sees Ctrl+C / Ctrl+V.
+            // On the window root, not the page: focus often sits in the message bar or the bottom bar after an action.
+            var onKey = new Microsoft.UI.Xaml.Input.KeyEventHandler(async (_, e) =>
             {
-                foreach (var item in sel)
+                if (!IsLive) return;
+                // Typing in the search box or a dialog is never a file command.
+                if (FocusManager.GetFocusedElement(page.XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
+                bool ctrl = IsCtrl, shift = IsShift, alt = IsAlt;
+                var key = e.Key;
+                if (ctrl && !alt && key == Windows.System.VirtualKey.C) { e.Handled = true; if (btnCopy.IsEnabled) await CopyToClipboard(cut: false); }
+                else if (ctrl && !alt && key == Windows.System.VirtualKey.X) { e.Handled = true; if (btnCut.IsEnabled) await CopyToClipboard(cut: true); }
+                else if (ctrl && !alt && key == Windows.System.VirtualKey.V) { e.Handled = true; if (btnPaste.IsEnabled) await PasteAsync(); }
+                else if (ctrl && shift && key == Windows.System.VirtualKey.N) { e.Handled = true; if (btnNew.IsEnabled) await NewFolderAsync(); }
+                else if (ctrl && !alt && (key == Windows.System.VirtualKey.F || key == Windows.System.VirtualKey.E)) { e.Handled = true; search.Focus(FocusState.Keyboard); }
+                else if (key == Windows.System.VirtualKey.F5) { e.Handled = true; await RefreshAsync(); }
+                else if (key == Windows.System.VirtualKey.F2) { e.Handled = true; if (btnRename.IsEnabled) await RenameAsync(); }
+                else if (key == Windows.System.VirtualKey.Delete) { e.Handled = true; if (btnDelete.IsEnabled) await DeleteAsync(); }
+                else if (alt && key == Windows.System.VirtualKey.Left) { e.Handled = true; await GoBackAsync(); }
+                else if (alt && key == Windows.System.VirtualKey.Right) { e.Handled = true; await GoForwardAsync(); }
+                else if (alt && key == Windows.System.VirtualKey.Up) { e.Handled = true; if (w.ParentOf(current) is { } up) await LoadAsync(up); }
+                else if (!ctrl && !alt && key == Windows.System.VirtualKey.Back) { e.Handled = true; await GoBackAsync(); }
+                else if (!ctrl && !alt && key == Windows.System.VirtualKey.Enter && e.OriginalSource is SelectorItem)
                 {
-                    var (code, output) = await RunAdbAsync(new[] { "shell", "rm -rf " + ShQuote(item.Full) });
-                    if (code != 0)
-                    {
-                        ShowAdbError(T("files.del.fail").Replace("{0}", item.Name), output);
-                        return;
-                    }
+                    e.Handled = true;
+                    var sel = Selected();
+                    if (sel.Count == 1) await OpenEntryAsync(sel[0]);
                 }
-                ShowInfo(InfoBarSeverity.Success, T("files.deleted").Replace("{0}", N(sel.Count)), "");
             });
-            if (Alive() && current == target) await LoadAsync(current);
-        }
-
-        async Task OpenFileAsync(FileEntry f)
-        {
-            await RunBusy(T("files.opening").Replace("{0}", f.Name), async () =>
+            page.Loaded += (_, _) => w.Root.AddHandler(UIElement.KeyDownEvent, onKey, true);
+            page.Unloaded += (_, _) => w.Root.RemoveHandler(UIElement.KeyDownEvent, onKey);
+            search.KeyDown += (_, e) =>
             {
-                var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Twindro");
-                Directory.CreateDirectory(dir);
-                var local = System.IO.Path.Combine(dir, SafeFileName(f.Name));
-                var (code, output) = await RunAdbAsync(new[] { "pull", f.Full, local });
-                if (code != 0)
-                {
-                    ShowAdbError(T("files.open.fail").Replace("{0}", f.Name), output);
-                    return;
-                }
-                if (ProgramExt.Contains(System.IO.Path.GetExtension(local)))
-                {
-                    ShowInfo(InfoBarSeverity.Warning, T("files.exe"), T("files.exe.d"));
-                    Process.Start("explorer.exe", $"/select,\"{local}\"");
-                    return;
-                }
-                Process.Start(new ProcessStartInfo(local) { UseShellExecute = true });
-            });
-        }
-
-        async Task OpenEntryAsync(FileEntry f)
-        {
-            if (f.IsDir) await LoadAsync(f.Full);
-            else await OpenFileAsync(f);
-        }
-
-        // ---- wiring
-        foreach (var (button, target) in placeTargets)
-            button.Click += async (_, _) => await LoadAsync(await target());
-        bar.ItemClicked += async (_, e) =>
-        {
-            if (e.Index >= 0 && e.Index < crumbs.Count) await LoadAsync(crumbs[e.Index].Path);
-        };
-        up.Click += async (_, _) => { if (ParentOf(current) is { } parent) await LoadAsync(parent); };
-        refresh.Click += async (_, _) => await LoadAsync(current);
-        copyBtn.Click += async (_, _) => await CopyAsync();
-        sendBtn.Click += async (_, _) => await SendPickedAsync();
-        delBtn.Click += async (_, _) => await DeleteAsync();
-        list.SelectionChanged += (_, _) => UpdateCommands();
-        list.DoubleTapped += async (_, e) =>
-        {
-            if (e.OriginalSource is FrameworkElement { DataContext: FileEntry f }) await OpenEntryAsync(f);
-        };
-        list.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Windows.System.VirtualKey.Enter && e.OriginalSource is ListViewItem && list.SelectedItems.Count == 1 && list.SelectedItem is FileEntry f)
-            {
+                if (e.Key != Windows.System.VirtualKey.Escape) return;
                 e.Handled = true;
-                await OpenEntryAsync(f);
-            }
-        };
-
-        // Files dropped from Explorer anywhere on the page go into the folder on show.
-        p.AllowDrop = true;
-        p.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent); // a panel only receives a drop where it has a brush
-        p.DragOver += (_, e) =>
-        {
-            if (sendBtn.IsEnabled && e.DataView.Contains(StandardDataFormats.StorageItems))
-            {
-                e.AcceptedOperation = DataPackageOperation.Copy;
-                e.DragUIOverride.Caption = T("files.send");
-            }
-        };
-        p.Drop += async (_, e) =>
-        {
-            if (!sendBtn.IsEnabled || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            var deferral = e.GetDeferral();
-            List<string> paths;
-            try { paths = (await e.DataView.GetStorageItemsAsync()).Select(i => i.Path).Where(s => !string.IsNullOrEmpty(s)).ToList(); }
-            finally { deferral.Complete(); }
-            await SendAsync(paths);
-        };
-
-        p.Children.Add(new Border { Style = St("Card"), Child = pathRow });
-        p.Children.Add(Section(T("files.places")));
-        p.Children.Add(new Border { Style = St("Card"), Child = places });
-        p.Children.Add(new Border { Style = St("Card"), Child = commandBody, Margin = new Thickness(0, 8, 0, 0) });
-        p.Children.Add(working);
-        p.Children.Add(msg);
-        p.Children.Add(listCard);
-        Render();
-        _ = LoadAsync(current);
-        return p;
+                search.Text = "";
+                query = "";
+                found = null;
+                searching = false;
+                searchCts?.Cancel();
+                Rebuild();
+                Cur.Focus(FocusState.Programmatic);
+            };
+        }
     }
 }

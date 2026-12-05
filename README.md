@@ -21,7 +21,7 @@ Twindro is a free Windows desktop app that shows your Android phone's screen on 
 - A keyboard shortcuts page listing every shortcut you can use in the phone window.
 - Several phones at once: each phone gets its own window, and Start/Stop follows the phone you pick. Each phone keeps its own options.
 - **Phone apps**: open any app of the phone in its own window (Android 11 or later), and pin favourite apps to the Home page.
-- **Phone files**: browse the phone's storage, copy files to the computer, send files to the phone, or delete them.
+- **Phone files**: a file manager for the phone, laid out like File Explorer. Browse with a list or picture thumbnails and a preview pane; create folders; rename, cut, copy, paste, move and delete; select several files; search in sub-folders; drag files between Explorer and the phone; install APK files.
 - The phone card shows the Android version, battery level and free storage.
 - Start with Windows and keep running in the notification area, with quick actions on its icon; optionally show the phone screen as soon as a phone is connected.
 - The "Games" setup turns on game controller support, so a controller plugged into the computer works on the phone.
@@ -127,7 +127,7 @@ Developer: Ahmed Essam Elhabiby.
 - صفحة اختصارات لوحة المفاتيح التي يمكنك استخدامها في نافذة الهاتف.
 - أكثر من هاتف في الوقت نفسه: لكل هاتف نافذة خاصة، وزر «ابدأ / إيقاف» يتبع الهاتف المختار. ويحتفظ كل هاتف بخياراته الخاصة.
 - **تطبيقات الهاتف**: افتح أي تطبيق من الهاتف في نافذة خاصة به (Android 11 أو أحدث)، وثبّت تطبيقاتك المفضلة في الصفحة الرئيسية.
-- **ملفات الهاتف**: تصفّح ذاكرة الهاتف، وانسخ الملفات إلى الكمبيوتر، وأرسل ملفات إلى الهاتف، أو احذفها.
+- **ملفات الهاتف**: مدير ملفات للهاتف يشبه مستكشف الملفات في ويندوز. تصفّح الملفات في قائمة أو بصور مصغّرة مع جزء للمعاينة، وأنشئ مجلدات، وأعد التسمية، وقص وانسخ والصق وانقل واحذف، وحدّد أكثر من ملف، وابحث داخل المجلدات الفرعية، واسحب الملفات بين المستكشف والهاتف، وثبّت ملفات APK.
 - بطاقة الهاتف تعرض إصدار Android ومستوى البطارية والمساحة المتاحة.
 - التشغيل مع ويندوز والبقاء في منطقة الإشعارات مع أوامر سريعة من أيقونته، ويمكن عرض شاشة الهاتف فور توصيله.
 - إعداد «الألعاب» يفعّل دعم يد التحكم، فتعمل يد التحكم الموصّلة بالكمبيوتر على الهاتف.

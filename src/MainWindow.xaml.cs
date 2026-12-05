@@ -38,6 +38,11 @@ public sealed partial class MainWindow : Window
         public Dictionary<string, string> Opts { get; set; } = new();
         public string? PhoneKey { get; set; }  // whose options Opts currently holds
         public Dictionary<string, Dictionary<string, string>> PhoneOpts { get; set; } = new();  // hardware serial -> that phone's options
+        public string? FilesSort { get; set; }        // Phone files: name / date / type / size
+        public bool FilesSortDesc { get; set; }
+        public string? FilesView { get; set; }        // details / icons
+        public bool? FilesDetailsPane { get; set; }   // null = automatic (shown when the window is wide)
+        public bool FilesHidden { get; set; }
     }
 
     const string AutoRecord = "@record"; // Home's "Record a video" switch: file name is generated at start
@@ -251,6 +256,8 @@ public sealed partial class MainWindow : Window
             "settings" => SettingsPage(),
             _ => HomePage(),
         };
+        // Phone files fills the whole area and scrolls inside itself.
+        _host.VerticalScrollBarVisibility = tag == "files" ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         _host.ChangeView(null, 0, null, true);
         FitPageWidth();
         RefreshDerived();
@@ -260,8 +267,15 @@ public sealed partial class MainWindow : Window
     // text asks for little and then spills out to the right, so give every page the full width (up to its MaxWidth).
     void FitPageWidth()
     {
-        if (_host.Content is FrameworkElement page && _host.ActualWidth > 0)
-            page.Width = Math.Min(page.MaxWidth, _host.ActualWidth);
+        if (_host.Content is not FrameworkElement page || _host.ActualWidth <= 0) return;
+        if (page.Tag is "fill")
+        {
+            // A page that fills the area (no page scroll) gets the exact size of the area.
+            page.Width = _host.ActualWidth;
+            if (_host.ActualHeight > 0) page.Height = _host.ActualHeight;
+            return;
+        }
+        page.Width = Math.Min(page.MaxWidth, _host.ActualWidth);
     }
 
     void ApplyTheme()
@@ -498,6 +512,11 @@ public sealed partial class MainWindow : Window
             foreach (var (k, v) in s.Opts) _s[k] = v;
             _phoneKey = s.PhoneKey ?? "";
             foreach (var (k, v) in s.PhoneOpts ?? new()) _phoneOpts[k] = new(v);
+            _filesSort = s.FilesSort is "date" or "type" or "size" ? s.FilesSort : "name";
+            _filesSortDesc = s.FilesSortDesc;
+            _filesView = s.FilesView == "icons" ? "icons" : "details";
+            _filesPane = s.FilesDetailsPane;
+            _filesHidden = s.FilesHidden;
         }
         catch { /* a broken settings file just means starting from defaults */ }
     }
@@ -508,7 +527,7 @@ public sealed partial class MainWindow : Window
         {
             // Every save also files the current options under the phone they belong to.
             if (_phoneKey.Length > 0) _phoneOpts[_phoneKey] = new(_s);
-            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, StartWithWindows = _startWithWindows, CloseToTray = _closeToTray, TrayTipShown = _trayTipShown, AutoShow = _autoShow, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), PinnedApps = new(_pinnedApps), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, Opts = new(_s), PhoneKey = _phoneKey.Length > 0 ? _phoneKey : null, PhoneOpts = _phoneOpts.ToDictionary(e => e.Key, e => new Dictionary<string, string>(e.Value)) };
+            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, StartWithWindows = _startWithWindows, CloseToTray = _closeToTray, TrayTipShown = _trayTipShown, AutoShow = _autoShow, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), PinnedApps = new(_pinnedApps), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, FilesSort = _filesSort, FilesSortDesc = _filesSortDesc, FilesView = _filesView, FilesDetailsPane = _filesPane, FilesHidden = _filesHidden, Opts = new(_s), PhoneKey = _phoneKey.Length > 0 ? _phoneKey : null, PhoneOpts = _phoneOpts.ToDictionary(e => e.Key, e => new Dictionary<string, string>(e.Value)) };
             Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
             File.WriteAllText(StateFile, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }

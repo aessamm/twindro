@@ -25,8 +25,8 @@ public sealed partial class MainWindow
         return psi;
     }
 
-    /// <summary>Runs adb and returns its exit code with stdout and stderr together. Never throws. quiet = leave the log alone (background polls); serial = a phone other than the selected one.</summary>
-    async Task<(int Code, string Output)> RunAdbAsync(IEnumerable<string> args, bool forDevice = true, bool quiet = false, string? serial = null)
+    /// <summary>Runs adb and returns its exit code with stdout and stderr together. Never throws. quiet = leave the log alone (background polls); serial = a phone other than the selected one; ct = cancelling kills adb and returns code -2.</summary>
+    async Task<(int Code, string Output)> RunAdbAsync(IEnumerable<string> args, bool forDevice = true, bool quiet = false, string? serial = null, CancellationToken ct = default)
     {
         var list = args.ToList();
         try
@@ -45,7 +45,12 @@ public sealed partial class MainWindow
             p.Start();
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
-            await p.WaitForExitAsync();
+            try { await p.WaitForExitAsync(ct); }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(true); } catch { }
+                return (-2, "Cancelled");
+            }
             string output;
             lock (sb) output = sb.ToString().TrimEnd();
             // Device polls would flood the log every 2 s.

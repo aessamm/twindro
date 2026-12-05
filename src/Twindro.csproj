@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Company>Ahmed Essam Elhabiby</Company>
     <Authors>Ahmed Essam Elhabiby</Authors>
     <Copyright>Copyright © 2026 Ahmed Essam Elhabiby</Copyright>

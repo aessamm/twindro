@@ -104,14 +104,25 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>The selected phone's apps, or null when scrcpy could not list them.</summary>
+    async Task<List<AppEntry>?> ListAppsAsync(string exe)
+    {
+        var args = new List<string>();
+        if (SelectedKey().Length > 0) args.Add("--serial=" + SelectedKey());
+        args.Add("--list-apps");
+        var (code, output) = await RunScrcpyCaptureAsync(exe, args);
+        var apps = ParseApps(output);
+        return code != 0 || (apps.Count == 0 && output.Contains("ERROR", StringComparison.Ordinal)) ? null : apps;
+    }
+
     // =====================================================================  opening
 
-    /// <summary>Opens one app in its own window on the selected phone, as a session that does not affect the Start/Stop button.</summary>
-    void OpenApp(string package, string name)
+    /// <summary>Opens one app in its own window on the selected phone (or on the phone given by key + serial), as a session that does not affect the Start/Stop button.</summary>
+    void OpenApp(string package, string name, string? key = null, string? serial = null)
     {
         var exe = ScrcpyExe();
         if (exe == null) return;
-        var key = SelectedKey();
+        key ??= SelectedKey();
         var args = new List<string>();
         if (key.Length > 0) args.Add("--serial=" + key);
         args.Add("--window-title=" + name);
@@ -124,7 +135,7 @@ public sealed partial class MainWindow
             if (a != null) args.Add(a);
         }
         _info.IsOpen = false;
-        Launch(exe, args, track: true, null, key, SelectedSerial, isApp: true);
+        Launch(exe, args, track: true, null, key, serial ?? SelectedSerial, isApp: true);
     }
 
     bool IsPinnedApp(string package) => _pinnedApps.Any(a => a.Package == package);
@@ -327,12 +338,8 @@ public sealed partial class MainWindow
                     if (exe == null) failed = true;
                     else
                     {
-                        var args = new List<string>();
-                        if (SelectedKey().Length > 0) args.Add("--serial=" + SelectedKey());
-                        args.Add("--list-apps");
-                        var (code, output) = await RunScrcpyCaptureAsync(exe, args);
-                        var apps = ParseApps(output);
-                        if (code != 0 || (apps.Count == 0 && output.Contains("ERROR", StringComparison.Ordinal)))
+                        var apps = await ListAppsAsync(exe);
+                        if (apps == null)
                         {
                             failed = true;
                             if (_page == "apps")

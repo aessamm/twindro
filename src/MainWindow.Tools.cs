@@ -66,11 +66,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Runs adb and returns its raw stdout bytes (for binary output such as screencap); null on failure.</summary>
-    async Task<byte[]?> RunAdbBytesAsync(IEnumerable<string> args)
+    async Task<byte[]?> RunAdbBytesAsync(IEnumerable<string> args, string? serial = null)
     {
         try
         {
-            var psi = AdbStartInfo(args, forDevice: true, utf8: false);
+            var psi = AdbStartInfo(args, forDevice: true, utf8: false, serial);
             Log("> adb " + string.Join(" ", psi.ArgumentList.Select(Quote)));
             using var p = Process.Start(psi)!;
             var err = p.StandardError.ReadToEndAsync();
@@ -103,7 +103,7 @@ public sealed partial class MainWindow
         var send = IconButton("", T("tools.send"));
         var install = IconButton("", T("tools.install"));
         var rec = IconButton("", T("tools.rec"));
-        shot.Click += async (_, _) => await RunToolAsync(shot, TakeScreenshotAsync);
+        shot.Click += async (_, _) => await RunToolAsync(shot, () => TakeScreenshotAsync(false));
         send.Click += async (_, _) => await RunToolAsync(send, SendFilesAsync);
         install.Click += async (_, _) => await RunToolAsync(install, InstallApkAsync);
         rec.Click += (_, _) => OpenFolder(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
@@ -120,6 +120,7 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 12 };
         body.Children.Add(Tx(T("tools.title"), "BodyStrongTextBlockStyle"));
         body.Children.Add(row);
+        body.Children.Add(RecorderRow());
         body.Children.Add(Tx(T("tools.tip"), "Secondary"));
         return new Border { Style = St("Card"), Child = body };
     }
@@ -153,9 +154,10 @@ public sealed partial class MainWindow
 
     // =====================================================================  jobs
 
-    async Task TakeScreenshotAsync()
+    /// <summary>Takes a screenshot and saves it to Pictures\Twindro; copy = also puts it on the clipboard; serial = a phone other than the selected one.</summary>
+    async Task TakeScreenshotAsync(bool copy, string? serial = null)
     {
-        var bytes = await RunAdbBytesAsync(new[] { "exec-out", "screencap", "-p" });
+        var bytes = await RunAdbBytesAsync(new[] { "exec-out", "screencap", "-p" }, serial);
         byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         if (bytes == null || bytes.Length <= sig.Length || !bytes.AsSpan(0, sig.Length).SequenceEqual(sig))
         {
@@ -168,7 +170,8 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, "Twindro-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".png");
             await File.WriteAllBytesAsync(path, bytes);
-            ShowInfo(InfoBarSeverity.Success, T("tools.shot.ok"), path, T("msg.openfolder"),
+            if (copy) await CopyImageToClipboardAsync(bytes); // on the UI thread: the awaits above resume there
+            ShowInfo(InfoBarSeverity.Success, T(copy ? "tools.copyshot.ok" : "tools.shot.ok"), path, T("msg.openfolder"),
                 () => Process.Start("explorer.exe", $"/select,\"{path}\""));
         }
         catch (Exception ex)
@@ -176,6 +179,20 @@ public sealed partial class MainWindow
             Log("[error] " + ex.Message);
             ShowInfo(InfoBarSeverity.Error, T("tools.shot.fail"), ex.Message);
         }
+    }
+
+    static async Task CopyImageToClipboardAsync(byte[] png)
+    {
+        var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var writer = new Windows.Storage.Streams.DataWriter(stream);
+        writer.WriteBytes(png);
+        await writer.StoreAsync();
+        writer.DetachStream();
+        stream.Seek(0);
+        var pkg = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        pkg.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromStream(stream));
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(pkg);
+        Windows.ApplicationModel.DataTransfer.Clipboard.Flush(); // keeps the image after Twindro closes
     }
 
     async Task SendFilesAsync()

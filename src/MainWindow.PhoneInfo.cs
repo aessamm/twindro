@@ -35,8 +35,19 @@ public sealed partial class MainWindow
         var d = SelectedDevice;
         if (d == null || d.Status != "device") return;
         var serial = d.Serial;
-        if (_infoBusy.Contains(serial)) return;
-        if (_phoneInfo.TryGetValue(serial, out var cached) && DateTime.UtcNow - cached.At < InfoTtl) return;
+        if (!await ReadPhoneInfoAsync(serial)) return;
+        UpdatePanelInfo();
+
+        if (SelectedSerial != serial) return; // the user picked another phone meanwhile
+        if (ApplyPhoneKey() && (_page == "home" || _page == "all")) ShowPage(_page);
+        else RefreshDeviceCard();
+    }
+
+    /// <summary>The adb read behind RefreshPhoneInfoAsync, for any phone. False when it did nothing (busy or still cached).</summary>
+    async Task<bool> ReadPhoneInfoAsync(string serial)
+    {
+        if (serial.Length == 0 || _infoBusy.Contains(serial)) return false;
+        if (_phoneInfo.TryGetValue(serial, out var cached) && DateTime.UtcNow - cached.At < InfoTtl) return false;
         _infoBusy.Add(serial);
         try
         {
@@ -51,10 +62,7 @@ public sealed partial class MainWindow
         }
         catch { /* the info is a nicety: never bother the user */ }
         finally { _infoBusy.Remove(serial); }
-
-        if (SelectedSerial != serial) return; // the user picked another phone meanwhile
-        if (ApplyPhoneKey() && (_page == "home" || _page == "all")) ShowPage(_page);
-        else RefreshDeviceCard();
+        return true;
     }
 
     static PhoneInfo ParsePhoneInfo(string output, out string hw)

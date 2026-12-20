@@ -43,6 +43,9 @@ public sealed partial class MainWindow : Window
         public string? FilesView { get; set; }        // details / icons
         public bool? FilesDetailsPane { get; set; }   // null = automatic (shown when the window is wide)
         public bool FilesHidden { get; set; }
+        public bool? PanelOn { get; set; }            // side panel next to the phone window; null = on
+        public List<string>? PanelHidden { get; set; } // ids of the built-in panel buttons that are turned off
+        public List<PinnedApp>? PanelApps { get; set; } // app shortcuts on the panel
     }
 
     const string AutoRecord = "@record"; // Home's "Record a video" switch: file name is generated at start
@@ -281,6 +284,7 @@ public sealed partial class MainWindow : Window
     void ApplyTheme()
     {
         Root.RequestedTheme = _theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        foreach (var w in _panels.Values) w.SetTheme(Root.RequestedTheme);
         UpdateCaptionColors();
     }
 
@@ -446,12 +450,9 @@ public sealed partial class MainWindow : Window
         recordPath = null;
         var args = new List<string>();
         var key = SelectedKey();
-        if (key.Length > 0)
-        {
-            args.Add("--serial=" + key);
-            // Tell the phone windows apart unless the user chose a title.
-            if (S("window-title").Length == 0 && SelectedDevice is { } sel) args.Add("--window-title=" + DisplayName(sel));
-        }
+        if (key.Length > 0) args.Add("--serial=" + key);
+        // Tell the phone windows apart unless the user chose a title.
+        if (S("window-title").Length == 0 && SelectedDevice is { } sel) args.Add("--window-title=Twindro - Device: " + sel.Name + (IsWifiSerial(sel.Serial) ? " (Wi-Fi)" : " (USB)"));
         foreach (var o in Options.All)
         {
             var a = ToArg(o, S(o.Flag));
@@ -517,6 +518,9 @@ public sealed partial class MainWindow : Window
             _filesView = s.FilesView == "icons" ? "icons" : "details";
             _filesPane = s.FilesDetailsPane;
             _filesHidden = s.FilesHidden;
+            _panelOn = s.PanelOn ?? true;
+            _panelHidden.UnionWith(s.PanelHidden ?? new());
+            _panelApps.AddRange((s.PanelApps ?? new()).Where(a => !string.IsNullOrEmpty(a.Package)).DistinctBy(a => a.Package).Take(MaxPanelApps));
         }
         catch { /* a broken settings file just means starting from defaults */ }
     }
@@ -527,7 +531,7 @@ public sealed partial class MainWindow : Window
         {
             // Every save also files the current options under the phone they belong to.
             if (_phoneKey.Length > 0) _phoneOpts[_phoneKey] = new(_s);
-            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, StartWithWindows = _startWithWindows, CloseToTray = _closeToTray, TrayTipShown = _trayTipShown, AutoShow = _autoShow, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), PinnedApps = new(_pinnedApps), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, FilesSort = _filesSort, FilesSortDesc = _filesSortDesc, FilesView = _filesView, FilesDetailsPane = _filesPane, FilesHidden = _filesHidden, Opts = new(_s), PhoneKey = _phoneKey.Length > 0 ? _phoneKey : null, PhoneOpts = _phoneOpts.ToDictionary(e => e.Key, e => new Dictionary<string, string>(e.Value)) };
+            var s = new Saved { CustomScrcpyPath = _customPath, AutoCheckUpdates = _autoCheck, SetupSeen = _setupSeen, StartWithWindows = _startWithWindows, CloseToTray = _closeToTray, TrayTipShown = _trayTipShown, AutoShow = _autoShow, LastUpdateCheck = _lastUpdateCheck, Pinned = new(_pinned), PinnedApps = new(_pinnedApps), Serial = _serial, WifiAddress = _wifiAddress.Length > 0 ? _wifiAddress : null, Lang = _lang, Theme = _theme, FilesSort = _filesSort, FilesSortDesc = _filesSortDesc, FilesView = _filesView, FilesDetailsPane = _filesPane, FilesHidden = _filesHidden, PanelOn = _panelOn, PanelHidden = new(_panelHidden), PanelApps = new(_panelApps), Opts = new(_s), PhoneKey = _phoneKey.Length > 0 ? _phoneKey : null, PhoneOpts = _phoneOpts.ToDictionary(e => e.Key, e => new Dictionary<string, string>(e.Value)) };
             Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!);
             File.WriteAllText(StateFile, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -996,6 +1000,7 @@ public sealed partial class MainWindow : Window
         _ = SyncStartWithWindowsAsync(startSw);
         p.Children.Add(Card("", T("set.tray"), T("set.tray.d"), Toggle(_closeToTray, v => { _closeToTray = v; SaveState(); })));
         p.Children.Add(Card("", T("set.autoshow"), T("set.autoshow.d"), Toggle(_autoShow, v => { _autoShow = v; SaveState(); UpdateAutoShowPolling(); })));
+        AddPanelSettings(p);
         p.Children.Add(Section(T("set.general")));
 
         var lang = new ComboBox { MinWidth = 180 };
@@ -1009,7 +1014,7 @@ public sealed partial class MainWindow : Window
             _lang = chosen;
             SaveState();
             // Rebuild after the ComboBox has finished closing its dropdown.
-            DispatcherQueue.TryEnqueue(() => { BuildUi(); UpdateStatus(); });
+            DispatcherQueue.TryEnqueue(() => { BuildUi(); UpdateStatus(); RebuildPanels(); });
         };
         p.Children.Add(Card("", T("set.lang"), T("set.lang.d"), lang));
 
@@ -1254,6 +1259,7 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     _sessions.RemoveAll(s => s.Proc == p);
+                    ClosePanel(p);
                     bool stoppedByUser = _stopping.Remove(p);
                     UpdateRunState();
                     RefreshDeviceCard();
@@ -1271,7 +1277,9 @@ public sealed partial class MainWindow : Window
             p.BeginErrorReadLine();
             if (track)
             {
-                _sessions.Add(new Session(key, serial, p, isApp));
+                var session = new Session(key, serial, p, isApp);
+                _sessions.Add(session);
+                if (!isApp) _ = AttachPanelAsync(session);
                 UpdateRunState();
                 RefreshDeviceCard();
             }

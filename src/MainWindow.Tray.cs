@@ -148,6 +148,8 @@ public sealed partial class MainWindow
 
     void TrayShutdown()
     {
+        RecorderShutdown();
+        CloseAllPanels();
         _autoTimer?.Stop();
         if (_trayAdded)
         {
@@ -257,7 +259,7 @@ public sealed partial class MainWindow
         {
             case 1: ShowMainWindow(); break;
             case 2: await TrayRunAsync(() => IsSelectedRunning ? StopAsync() : StartAsync()); break;
-            case 3: await TrayRunAsync(TakeScreenshotAsync); break;
+            case 3: await TrayRunAsync(() => TakeScreenshotAsync(false)); break;
             case 4: await TrayRunAsync(() => ReconnectWifiAsync(false)); break;
             case 5: ExitApp(); break;
         }

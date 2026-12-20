@@ -44,3 +44,6 @@ desktop.ini
 
 # NOTE: src/scrcpy/** (bundled scrcpy binaries) and src/Assets/** ARE committed.
 /build/
+
+# ---- Internal notes (social media briefs, video drafts): kept local, never on GitHub ----
+/internal/

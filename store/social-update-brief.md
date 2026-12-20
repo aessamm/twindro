@@ -1,10 +1,21 @@
-# Twindro: what's new for social media posts (1.1.0 to 1.3.0)
+# Twindro: what's new for social media posts (1.1.0 to 1.3.5)
 
 Twindro is a free Windows app that shows and controls an Android phone on the PC (built on scrcpy).
 
 - Microsoft Store: https://apps.microsoft.com/detail/9NH06VSJ8ZWR
 - GitHub (free installer): https://github.com/aessamm/twindro/releases/latest
 - Screenshots of the new features (English and Arabic, private data blurred): store/screenshots/features/ (see its README.md for what each file shows)
+
+## 1.3.5 (20 Dec 2026), the headline: a side panel next to the phone window
+- A slim side panel sits next to the phone window and moves with it.
+- Phone keys one click away: Back, Home, open apps, notifications, volume up/down, lock, wake and unlock.
+- Battery level and Android version shown at the top of the panel.
+- Take a screenshot, or copy it straight to the clipboard.
+- Record the phone screen with Pause and Resume; the video saves itself when you stop.
+- Add up to 10 favourite phone apps to the panel; choose which buttons it shows.
+- The phone window now shows the Twindro logo, the phone's name and how it is connected (USB or Wi-Fi).
+- Screenshots: store/screenshots/features/ files 11 to 15 (en- and ar-).
+- Twindro phone wallpaper for visuals: design/wallpaper/twindro-phone-wallpaper.png.
 
 ## 1.3.0 (6 Dec 2026), the headline: a full phone file manager
 - Phone files is now a full file manager, laid out like File Explorer.
@@ -31,4 +42,4 @@ Twindro is a free Windows app that shows and controls an Android phone on the PC
 - Keyboard shortcuts page.
 - Several phones at once, each in its own window.
 
-Arabic text for each version (simple Modern Standard Arabic): store/whats-new-1.1.0.md, store/whats-new-1.2.0.md, store/whats-new-1.3.0.md.
+Arabic text for each version (simple Modern Standard Arabic): store/whats-new-1.1.0.md, store/whats-new-1.2.0.md, store/whats-new-1.3.0.md, store/whats-new-1.3.5.md.

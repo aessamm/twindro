@@ -14,3 +14,15 @@
 | en-8-how-to-connect / ar-8-how-to-connect | Step-by-step connection guide, plus "Without a cable" (Wi-Fi) | 1.1.0 |
 | en-9-keyboard-shortcuts / ar-9-keyboard-shortcuts | Keyboard shortcuts page | 1.1.0 |
 | en-10-settings / ar-10-settings | Start with Windows, keep running in the notification area, show the phone as soon as it is connected | 1.2.0 |
+
+## Added in Twindro 1.3.5 (taken 2026-12-20)
+
+The phone shows the Twindro home-screen wallpaper (`design/wallpaper/twindro-phone-wallpaper.png`). Side panel shots are 648x1334 (phone window plus panel); the rest are 1600x1000. Blurred: the city in the weather widget, and the name and letter of the app shortcut.
+
+| File | Feature | Version |
+|---|---|---|
+| en-11-side-panel / ar-11-side-panel | Side panel next to the phone window: battery and Android version, phone keys, capture tools, an app shortcut | 1.3.5 |
+| en-12-panel-recording / ar-12-panel-recording | Recording from the panel, with Pause, Stop and the timer | 1.3.5 |
+| en-13-phone-tools / ar-13-phone-tools | Home phone tools while recording: Copy screenshot, Record, Pause, Stop | 1.3.5 |
+| en-14-side-panel-settings / ar-14-side-panel-settings | Settings: turn the side panel on and choose its buttons | 1.3.5 |
+| en-15-panel-app-shortcuts / ar-15-panel-app-shortcuts | Settings: app shortcuts on the panel (up to 10) | 1.3.5 |
